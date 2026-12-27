@@ -1,0 +1,55 @@
+{
+  "name": "sedir-desktop",
+  "version": "2.0.0",
+  "description": "Bilgisayarından sesli oda barındıran masaüstü istemcisi",
+  "author": "Sedir",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "check": "node --check main.cjs && node --check preload.cjs && node --check launcher.js",
+    "start": "node prepare.mjs && electron .",
+    "dist": "node prepare.mjs && electron-builder --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.sedir.desktop",
+    "productName": "Sedir",
+    "artifactName": "Sedir-${version}-${os}-${arch}.${ext}",
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "launcher.html",
+      "launcher.js"
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false
+    },
+    "mac": {
+      "target": "dmg",
+      "category": "public.app-category.social-networking",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "notarize": false,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Sesli odada konuşmak için mikrofon kullanılır."
+      }
+    },
+    "extraResources": [
+      {
+        "from": "hosted",
+        "to": "hosted"
+      },
+      {
+        "from": "tools",
+        "to": "tools"
+      }
+    ]
+  }
+}

@@ -1,0 +1,301 @@
+'use strict';
+
+const {
+  app, BrowserWindow, Menu, clipboard, desktopCapturer, dialog, ipcMain, net, session, shell, systemPreferences, utilityProcess, webContents,
+} = require('electron');
+const { spawn } = require('node:child_process');
+const { mkdtemp, rm, writeFile } = require('node:fs/promises');
+const { join } = require('node:path');
+const { tmpdir } = require('node:os');
+const { pathToFileURL } = require('node:url');
+const { setTimeout: delay } = require('node:timers/promises');
+
+const tunnelDomain = /^[a-z0-9-]+\.trycloudflare\.com$/i;
+const launcherFile = join(__dirname, 'launcher.html');
+const windows = new Map();
+const simplePermissions = ['clipboard-sanitized-write', 'display-capture', 'fullscreen'];
+let launcher;
+let host;
+let stopping = false;
+
+function invite(value) {
+  try {
+    const url = new URL(value.trim());
+    const id = url.searchParams.get('oda');
+    if (url.protocol !== 'https:' || !tunnelDomain.test(url.host) || url.username ||
+        url.password || url.pathname !== '/' || !/^[A-Za-z0-9_-]{16}$/.test(id ?? '')) return null;
+    return new URL('/?oda=' + id, url.origin);
+  } catch {
+    return null;
+  }
+}
+
+function allowed(contents, value, details) {
+  return Boolean(contents && details.isMainFrame && windows.has(contents.id) && windows.get(contents.id) === originOf(value));
+}
+
+function originOf(value) {
+  try { return new URL(value).origin; } catch { return ''; }
+}
+
+function configurePermissions() {
+  const store = session.defaultSession;
+  store.setPermissionCheckHandler((contents, kind, source, details) =>
+    allowed(contents, source, details) &&
+    (simplePermissions.includes(kind) || (kind === 'media' && details.mediaType !== 'video')));
+  store.setPermissionRequestHandler((contents, kind, callback, details) => {
+    if (!allowed(contents, details.requestingUrl ?? contents?.getURL(), details)) return callback(false);
+    if (simplePermissions.includes(kind)) return callback(true);
+    if (kind !== 'media' || details.mediaTypes?.length !== 1 || details.mediaTypes[0] !== 'audio') {
+      return callback(false);
+    }
+    if (process.platform !== 'darwin') return callback(true);
+    systemPreferences.askForMediaAccess('microphone').then(callback, () => callback(false));
+  });
+  store.setDisplayMediaRequestHandler(async (request, callback) => {
+    const contents = request.frame && webContents.fromFrame(request.frame);
+    if (!contents || request.frame !== contents.mainFrame ||
+        !allowed(contents, request.securityOrigin, { isMainFrame: true }) ||
+        !request.userGesture || !request.videoRequested || request.audioRequested) {
+      callback({});
+      return;
+    }
+    try {
+      const sources = (await desktopCapturer.getSources({
+        types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 },
+      })).slice(0, 12);
+      const owner = BrowserWindow.fromWebContents(contents);
+      if (!owner || owner.isDestroyed() || !sources.length) {
+        callback({});
+        return;
+      }
+      const { response } = await dialog.showMessageBox(owner, {
+        type: 'question',
+        title: 'Ekran paylaşımı',
+        message: 'Paylaşacağın ekranı veya pencereyi seç.',
+        buttons: [...sources.map(source => source.name), 'Vazgeç'],
+        defaultId: sources.length,
+        cancelId: sources.length,
+        noLink: true,
+      });
+      callback(sources[response] ? { video: sources[response] } : {});
+    } catch {
+      callback({});
+    }
+  }, { useSystemPicker: true });
+}
+
+function makeWindow(options = {}, preload) {
+  const win = new BrowserWindow({
+    backgroundColor: '#14252A', title: 'Sedir',
+    ...options,
+    webPreferences: { preload, nodeIntegration: false, contextIsolation: true, sandbox: true },
+  });
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  return win;
+}
+
+async function openVoice(url) {
+  const win = makeWindow({ width: 1320, height: 820, minWidth: 440, minHeight: 510 });
+  const id = win.webContents.id;
+  windows.set(id, url.origin);
+  win.webContents.setWindowOpenHandler(({ url: target }) => {
+    void openLink(win, target);
+    return { action: 'deny' };
+  });
+  for (const name of ['will-navigate', 'will-redirect']) {
+    win.webContents.on(name, (event, target) => {
+      if (originOf(target) !== url.origin) event.preventDefault();
+    });
+  }
+  win.on('closed', () => windows.delete(id));
+  try {
+    await win.loadURL(url.href);
+    return win;
+  } catch (error) {
+    if (!win.isDestroyed()) win.close();
+    throw error;
+  }
+}
+
+// Sohbet bağlantılarını başkaları yazar; YouTube dışındakiler sorulmadan açılmaz.
+async function openLink(win, target) {
+  try {
+    const url = new URL(target);
+    if (!['https:', 'http:'].includes(url.protocol)) return;
+    if (!/^https:\/\/(?:www\.youtube\.com|youtu\.be)$/.test(url.origin)) {
+      const { response } = await dialog.showMessageBox(win, {
+        type: 'question', title: 'Bağlantıyı aç', message: url.host + ' tarayıcında açılsın mı?',
+        detail: url.href.slice(0, 300), buttons: ['Aç', 'Vazgeç'], defaultId: 1, cancelId: 1, noLink: true,
+      });
+      if (response !== 0) return;
+    }
+    await shell.openExternal(url.href);
+  } catch {}
+}
+
+function status(message, busy) {
+  if (launcher && !launcher.webContents.isDestroyed()) launcher.webContents.send('host:status', { message, busy, active: Boolean(host) });
+}
+
+function waitForEvent(emitter, event, read, timeout, failures) {
+  return new Promise((resolve, reject) => {
+    function finish(error, value) {
+      clearTimeout(timer);
+      emitter.removeListener(event, onEvent);
+      for (const name of failures) emitter.removeListener(name, onFailure);
+      if (error) reject(error);
+      else resolve(value);
+    }
+    function onEvent(input) {
+      const value = read(input);
+      if (value) finish(null, value);
+    }
+    function onFailure() {
+      finish(new Error('Arka plan işlemi beklenmedik şekilde kapandı.'));
+    }
+    const timer = setTimeout(() => finish(new Error('Bağlantı zaman aşımına uğradı.')), timeout);
+    emitter.on(event, onEvent);
+    for (const name of failures) emitter.once(name, onFailure);
+  });
+}
+
+function resources(name) {
+  return app.isPackaged ? join(process.resourcesPath, name) : join(__dirname, name);
+}
+
+async function stopHost(message = 'Sunucu kapalı.') {
+  const current = host;
+  if (!current) return;
+  host = null;
+  current.abort.abort();
+  current.room?.close();
+  current.tunnel?.kill();
+  current.server?.kill();
+  if (current.directory) await rm(current.directory, { recursive: true, force: true }).catch(() => {});
+  status(message, false);
+}
+
+function checkHost(current) {
+  if (host !== current) throw new Error('Sunucu durduruldu.');
+}
+
+async function startHost() {
+  if (host) {
+    host.room?.focus();
+    return;
+  }
+  const current = { abort: new AbortController() };
+  host = current;
+  status('Yerel sunucu başlatılıyor…', true);
+  try {
+    current.server = utilityProcess.fork(join(resources('hosted'), 'server.mjs'), [], {
+      env: { ...process.env, HOST: '127.0.0.1', PORT: '0', ROOM_HOST_ONLY: '1' },
+    });
+    const port = await waitForEvent(current.server, 'message', entry => entry?.port, 10_000, ['exit']);
+    checkHost(current);
+    current.server.once('exit', () => {
+      if (host === current) void stopHost('Yerel sunucu kapandı.');
+    });
+    const local = new URL('http://127.0.0.1:' + port);
+    current.directory = await mkdtemp(join(tmpdir(), 'sedir-'));
+    if (host !== current) {
+      await rm(current.directory, { recursive: true, force: true });
+      return;
+    }
+    const config = join(current.directory, 'config.yml');
+    await writeFile(config, '{}\n');
+    checkHost(current);
+    status('Dışarıdan erişim bağlantısı hazırlanıyor…', true);
+    const binary = process.platform === 'win32' ? 'cloudflared.exe' : 'cloudflared';
+    const tool = join(resources('tools'), binary);
+    const tunnel = spawn(tool, [
+      'tunnel', '--config', config, '--no-autoupdate', '--protocol', 'http2', '--url', local.origin,
+    ], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+    current.tunnel = tunnel;
+    let logs = '';
+    tunnel.stderr.on('data', chunk => { logs = (logs + chunk.toString('utf8')).slice(-12_000); });
+    tunnel.on('error', () => {
+      if (host === current) void stopHost('Cloudflare tünel aracı çalıştırılamadı.');
+    });
+    tunnel.once('exit', () => {
+      if (host === current) void stopHost('Dış bağlantı kapandı. Odayı yeniden başlat.');
+    });
+    const publicUrl = await waitForEvent(tunnel.stderr, 'data',
+      () => logs.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com\b/i)?.[0], 35_000, ['end']);
+    const health = new URL('/health', publicUrl);
+    for (let attempt = 0; ; attempt++) {
+      checkHost(current);
+      try {
+        const signal = AbortSignal.any([current.abort.signal, AbortSignal.timeout(2500)]);
+        const response = await net.fetch(health.href, { signal });
+        if (response.ok && (await response.json()).ok === true) break;
+      } catch {}
+      if (attempt >= 14) throw new Error('Dış bağlantı hazır olmadı. İnternet bağlantını kontrol edip yeniden başlat.');
+      await delay(800, undefined, { signal: current.abort.signal });
+    }
+    local.searchParams.set('yayin', publicUrl);
+    checkHost(current);
+    current.room = await openVoice(local);
+    if (host !== current) {
+      if (!current.room.isDestroyed()) current.room.close();
+      return;
+    }
+    current.room.once('closed', () => { if (host === current) void stopHost(); });
+    status('Sunucu açık. Oda penceresinden davet bağlantısını paylaş.', false);
+  } catch (error) {
+    if (host === current) await stopHost(error.message);
+  }
+}
+
+function showLauncher() {
+  if (launcher && !launcher.isDestroyed()) return launcher.focus();
+  launcher = makeWindow({ width: 610, height: 530, minWidth: 425, minHeight: 475 }, join(__dirname, 'preload.cjs'));
+  launcher.webContents.on('will-navigate', event => event.preventDefault());
+  launcher.on('closed', () => { launcher = null; void stopHost(); });
+  void launcher.loadFile(launcherFile);
+}
+
+function launcherOnly(handler) {
+  return (event, payload) => {
+    if (!launcher || event.sender !== launcher.webContents ||
+        event.senderFrame?.url !== pathToFileURL(launcherFile).href) throw new Error('İstek reddedildi.');
+    return handler(payload);
+  };
+}
+
+app.whenReady().then(() => {
+  configurePermissions();
+  const menu = [
+    ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
+    {
+      label: 'Oda',
+      submenu: [
+        { label: 'Masaüstü ana ekranını aç', click: showLauncher },
+        { label: 'Sunucuyu durdur', click: () => void stopHost() },
+      ],
+    },
+    { role: 'editMenu' },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(menu));
+  ipcMain.handle('host:start', launcherOnly(startHost));
+  ipcMain.handle('host:stop', launcherOnly(() => stopHost()));
+  ipcMain.handle('host:paste', launcherOnly(() => clipboard.readText()));
+  ipcMain.handle('host:join', launcherOnly(async raw => {
+    const url = invite(raw);
+    if (!url) throw new Error('Geçerli bir odaya ait HTTPS davet bağlantısı gir.');
+    try { await openVoice(url); }
+    catch { throw new Error('Odaya ulaşılamadı. Odayı açan kişinin uygulaması açık olmalı.'); }
+  }));
+  showLauncher();
+  app.on('activate', showLauncher);
+}).catch(() => dialog.showErrorBox('Sedir', 'Uygulama başlatılamadı.'));
+
+app.on('before-quit', event => {
+  if (host && !stopping) {
+    event.preventDefault();
+    stopping = true;
+    void stopHost().finally(() => app.quit());
+  }
+});
+app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

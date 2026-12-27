@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: v1.2.0 sürümünü yayınla
+        description: v2.0.0 sürümünü yayınla
         type: boolean
         default: false
 permissions:
@@ -82,7 +82,7 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       - uses: actions/upload-artifact@v4
         with:
-          name: Eslik-${{ matrix.suffix }}
+          name: Sedir-${{ matrix.suffix }}
           path: |
             desktop/dist/*.dmg
             desktop/dist/*.exe
@@ -98,29 +98,30 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: Eslik-*
+          pattern: Sedir-*
           merge-multiple: true
           path: dist
-      - name: Eşlik sürümünü yayınla
+      - name: Sedir sürümünü yayınla
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          win=dist/Eslik-1.2.0-win-x64.exe
-          arm=dist/Eslik-1.2.0-mac-arm64.dmg
-          intel=dist/Eslik-1.2.0-mac-x64.dmg
+          win=dist/Sedir-2.0.0-win-x64.exe
+          arm=dist/Sedir-2.0.0-mac-arm64.dmg
+          intel=dist/Sedir-2.0.0-mac-x64.dmg
           for asset in "$win" "$arm" "$intel"; do test -s "$asset"; done
           cat > release-notes.md <<'NOTES'
-          ## v1.2.0
+          ## v2.0.0
 
-          - **Sahne** — Canlı ekran ve pencere yayını, tam ekran ve canlı durum göstergesi.
-          - **Odadakiler** — Katılımcı başına ses ayarı.
-          - **Plaklık** — Odaya ses dosyası çalma ve YouTube bağlantılarını paylaşma. Bağlantılar YouTube’da açılır.
+          - **Perde** — Canlı ekran yayını, yayın süresi ve çalışan tam ekran.
+          - **Minderler** — Altı yer, katılımcı başına ses ayarı.
+          - **Sıradakiler** — YouTube bağlantısını odada herkesle aynı anda izleme ve video sırası.
+          - **Laf** — Yazılı sohbet.
           - Altı kişilik oda. Masaüstü ve tarayıcıdan katılım.
 
           Windows x64, Apple Silicon ve Intel Mac paketleri mevcut. Paketler yayıncı sertifikasıyla imzalanmadığından işletim sistemi ilk açılışta uyarı gösterebilir.
           NOTES
-          gh release create v1.2.0 "$win#Windows x64" "$arm#macOS Apple Silicon" "$intel#macOS Intel" --target "$GITHUB_SHA" --title 'Eşlik v1.2.0' --notes-file release-notes.md --draft
-          test "$(gh release view v1.2.0 --json assets --jq '.assets | length')" -eq 3
-          gh release edit v1.2.0 --draft=false --latest
+          gh release create v2.0.0 "$win#Windows x64" "$arm#macOS Apple Silicon" "$intel#macOS Intel" --target "$GITHUB_SHA" --title 'Sedir v2.0.0' --notes-file release-notes.md --draft
+          test "$(gh release view v2.0.0 --json assets --jq '.assets | length')" -eq 3
+          gh release edit v2.0.0 --draft=false --latest

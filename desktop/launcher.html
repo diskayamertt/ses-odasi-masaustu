@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'">
+  <title>Sedir</title>
+  <script defer src="launcher.js"></script>
+  <style>
+    :root { color-scheme: dark; font: 15px/1.45 "Segoe UI", system-ui, sans-serif; background: #14252A; color: #EEF3F2; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { width: min(31rem, calc(100% - 2.5rem)); margin: 2rem auto; }
+    h1 { display: flex; align-items: flex-end; gap: 12px; font-size: 32px; line-height: 1; margin: 0 0 8px; }
+    .logo { display: flex; align-items: flex-end; gap: 3px; }
+    .logo i { width: 15px; height: 18px; border-radius: 4px; background: #8FD6E8; }
+    .logo i:nth-child(2) { height: 26px; background: #F2C14E; }
+    .logo i:nth-child(3) { background: #E79AB4; }
+    h2 { font-size: 15px; font-weight: 650; margin: 0; }
+    p { color: #A9BDBF; margin: .45rem 0 .85rem; line-height: 1.45; }
+    section, form { padding: 24px 0; border-bottom: 1px solid #34525B; }
+    .actions, .input-row { display: flex; flex-wrap: wrap; gap: .45rem; }
+    input, button { min-height: 40px; border: 1px solid #6F8C92; border-radius: 6px; padding: .5rem .7rem; font: inherit; }
+    button { cursor: pointer; background: #26414A; border-color: transparent; color: inherit; font-weight: 650; }
+    button:disabled { opacity: .5; cursor: default; }
+    button.primary { background: #F2C14E; color: #1A2226; }
+    input { flex: 1; min-width: 10rem; width: 100%; background: #14252A; color: inherit; }
+    label { display: block; margin: .5rem 0; }
+    form { border: 0; }
+    form > button { margin-top: .55rem; }
+    [role=status] { margin-bottom: 0; }
+    :focus-visible { outline: 2px solid #F2C14E; outline-offset: 2px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>Sedir</h1>
+    <section>
+      <h2>Odanı aç</h2>
+      <p>Sunucu açıkken arkadaşların davet bağlantısıyla katılabilir.</p>
+      <div class="actions">
+        <button id="start" class="primary">Sunucuyu başlat</button>
+        <button id="stop" disabled>Sunucuyu durdur</button>
+      </div>
+      <p id="status" role="status">Sunucu kapalı.</p>
+    </section>
+    <form id="join">
+      <h2>Bir odaya katıl</h2>
+      <label for="link">Davet bağlantısı</label>
+      <div class="input-row">
+        <input id="link" type="url" required placeholder="https://…">
+        <button id="paste" type="button">Yapıştır</button>
+      </div>
+      <button type="submit">Odayı aç</button>
+      <p id="feedback" role="status"></p>
+    </form>
+  </main>
+</body>
+</html>

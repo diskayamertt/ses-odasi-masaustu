@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#14252A">
+  <title>Sedir</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/video.js"></script>
+  <script defer src="/chat.js"></script>
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <svg hidden>
+    <symbol id="i-mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
+    <symbol id="i-mic-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 9v2a3 3 0 0 0 4.6 2.5M15 11V6a3 3 0 0 0-5.7-1.3M5 11a7 7 0 0 0 11 5.7M19 11a7 7 0 0 1-.6 2.8M12 18v3M4 4l16 16"/></symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="13" width="4" height="7" rx="1.5"/><rect x="17" y="13" width="4" height="7" rx="1.5"/></symbol>
+    <symbol id="i-sound-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v-2a8 8 0 0 1 2.3-5.6M10 4.3A8 8 0 0 1 20 12v2"/><rect x="3" y="13" width="4" height="7" rx="1.5"/><path d="M17 17v1.500a1.500 1.500 0 0 0 2.500 1M4 4l16 16"/></symbol>
+    <symbol id="i-leave" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4H5v16h9M10 12h11M17 8l4 4-4 4"/></symbol>
+    <symbol id="i-screen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="1"/><path d="M8 20h8"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v16l13-8z" fill="currentColor"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M16 5v14" stroke-width="4" stroke-linecap="butt"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5v14l10-7z" fill="currentColor"/><path d="M19 5v14"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5l14 14M19 5L5 19"/></symbol>
+    <symbol id="i-full" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></symbol>
+    <symbol id="i-volume" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9zM16.500 9a4 4 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15M13 6l6 6-6 6"/></symbol>
+  </svg>
+
+  <main id="lobby" class="giris">
+    <div class="giris-metin">
+      <p class="marka"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>Sedir</p>
+      <h1 id="lobby-title">Sedirde yerin hazır.</h1>
+      <p id="lobby-detail" class="soluk"></p>
+      <form id="join-form">
+        <label for="name">Görünen adın</label>
+        <input id="name" name="name" required maxlength="24" placeholder="Adını yaz" autocomplete="nickname">
+        <button class="ana" id="join" type="submit">Oda aç</button>
+        <button class="sade" id="listen" type="button">Mikrofonsuz gir</button>
+      </form>
+      <p id="lobby-error" class="uyari" role="status"></p>
+      <a id="new-room" href="/" hidden>Yeni oda aç</a>
+    </div>
+    <div class="giris-minder" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  </main>
+
+  <div id="room" class="oda" data-pane="chat" hidden>
+    <aside class="sol" aria-label="Oda üyeleri ve kontroller">
+      <p class="marka"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>Sedir</p>
+      <section class="minderler">
+        <h2>Minderler <small>Odadakiler, <span id="count"></span></small></h2>
+        <ul id="people" aria-label="Odadakiler"></ul>
+      </section>
+      <div class="kumanda" role="group" aria-label="Oda kontrolleri">
+        <button id="screen" class="ana" type="button" aria-pressed="false"><svg class="ikon" aria-hidden="true"><use href="#i-screen"/></svg><span>Yayın başlat</span></button>
+        <button id="mic" type="button"><svg class="ikon" aria-hidden="true"><use href="#i-mic"/></svg><span>Mikrofonu kapat</span></button>
+        <button id="sound" type="button"><svg class="ikon" aria-hidden="true"><use href="#i-sound"/></svg><span>Sesi kapat</span></button>
+        <button id="leave" class="ayril" type="button" title="Odadan ayrıl" aria-label="Odadan ayrıl"><svg class="ikon" aria-hidden="true"><use href="#i-leave"/></svg><span>Odadan ayrıl</span></button>
+      </div>
+    </aside>
+
+    <main class="orta">
+      <header class="ust">
+        <p class="durum"><span class="nokta" id="status-dot"></span><span id="status" aria-live="polite"></span></p>
+        <button id="retry" type="button" hidden>Bağlantıyı yenile</button>
+        <button id="invite" type="button">Davet et</button>
+        <div id="manual-invite" hidden><label for="invite-url">Davet bağlantısı</label><input id="invite-url" readonly></div>
+        <p id="room-note" class="uyari" role="status"></p>
+      </header>
+
+      <section id="stage" class="perde" aria-label="Perde: yayın ve video">
+        <div id="stage-tabs" class="sekmeler" role="group" aria-label="Perdede ne görünsün" hidden>
+          <button id="tab-screen" type="button"></button>
+          <button id="tab-video" type="button"></button>
+        </div>
+        <div id="screen-empty" class="perde-bos">
+          <p>Perde boş. Ekranını yayınla ya da bir video aç.</p>
+          <div><button id="empty-screen" type="button"><svg class="ikon" aria-hidden="true"><use href="#i-screen"/></svg><span>Yayın başlat</span></button><button id="empty-video" type="button"><svg class="ikon" aria-hidden="true"><use href="#i-play"/></svg><span>Video aç</span></button></div>
+        </div>
+        <div id="screen-panel" class="yayin" hidden>
+          <video id="screen-view" autoplay playsinline muted disablepictureinpicture></video>
+          <p id="screen-waiting" class="perde-bekle" role="status">Yayın bağlanıyor…</p>
+          <div class="yayin-serit">
+            <span id="live-badge" class="canli" hidden>Canlı</span>
+            <strong id="screen-title"></strong>
+            <span id="live-time" class="sayi"></span>
+            <span id="live-viewers" class="soluk"></span>
+            <button id="end-screen" type="button" hidden>Yayını bitir</button>
+            <button id="expand-screen" type="button"><svg class="ikon" aria-hidden="true"><use href="#i-full"/></svg><span>Tam ekran</span></button>
+          </div>
+        </div>
+        <div id="video-panel" class="video" hidden>
+          <div id="video-frame" class="video-kare"></div>
+          <div id="video-error" class="perde-bos" hidden>
+            <p>Bu video burada açılmıyor.</p>
+            <div><button id="video-skip" type="button">Sıradakine geç</button><a id="video-link" target="_blank" rel="noopener noreferrer">YouTube’da aç</a></div>
+          </div>
+          <div class="video-kumanda">
+            <p class="video-baslik"><strong id="video-title"></strong> <small id="video-by"></small></p>
+            <div class="video-satir">
+              <button id="video-play" type="button" title="Oynat" aria-label="Oynat"><svg class="ikon" aria-hidden="true"><use href="#i-play"/></svg></button>
+              <button id="video-next" type="button" title="Sıradakine geç" aria-label="Sıradakine geç"><svg class="ikon" aria-hidden="true"><use href="#i-next"/></svg></button>
+              <span id="video-time" class="sayi">0:00</span>
+              <input id="video-seek" type="range" min="0" max="0" step="1" value="0" aria-label="Video konumu">
+              <span id="video-length" class="sayi">0:00</span>
+              <label class="video-ses" title="Yalnızca sende değişir"><svg class="ikon" aria-hidden="true"><use href="#i-volume"/></svg><input id="video-volume" type="range" min="0" max="100" value="60" aria-label="Video sesi, yalnızca sende"></label>
+              <button id="expand-video" type="button" title="Tam ekran" aria-label="Tam ekran"><svg class="ikon" aria-hidden="true"><use href="#i-full"/></svg></button>
+              <button id="video-stop" type="button" title="Videoyu kapat" aria-label="Videoyu herkes için kapat"><svg class="ikon" aria-hidden="true"><use href="#i-close"/></svg></button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="queue-pane" class="siradakiler" aria-labelledby="queue-label">
+        <h2 id="queue-label">Sıradakiler <small>Video sırası</small></h2>
+        <form id="link-form">
+          <input id="youtube-url" type="url" inputmode="url" autocomplete="off" aria-label="YouTube bağlantısı" placeholder="YouTube bağlantısı yapıştır" required maxlength="1024">
+          <button type="submit">Sıraya ekle</button>
+        </form>
+        <p id="link-status" class="uyari" role="status"></p>
+        <ol id="queue"></ol>
+        <p id="queue-empty" class="soluk">Sırada video yok.</p>
+        <details id="music-panel">
+          <summary>Ses dosyası çal</summary>
+          <div class="dosya">
+            <input id="music-file" type="file" aria-label="Ses dosyası" accept="audio/*,.mp3,.wav,.ogg,.opus,.m4a,.aac,.flac">
+            <button id="music-start" type="button" disabled>Çal</button>
+            <button id="music-stop" type="button" disabled>Durdur</button>
+            <label>Dosya sesi <input id="music-volume" type="range" min="0" max="100" value="65"></label>
+          </div>
+        </details>
+        <p id="music-status" class="soluk" role="status"></p>
+      </section>
+    </main>
+
+    <div class="mobil-sekme sekmeler" role="group" aria-label="Alt bölüm">
+      <button id="pane-chat" type="button" aria-pressed="true">Laf <span id="chat-badge" class="sayac" hidden></span></button>
+      <button id="pane-queue" type="button" aria-pressed="false">Sıradakiler</button>
+    </div>
+
+    <aside id="chat-pane" class="laf" aria-labelledby="chat-label">
+      <h2 id="chat-label">Laf <small>Yazılı sohbet</small></h2>
+      <div id="chat-scroll" class="laf-akis" tabindex="0">
+        <p id="chat-empty" class="soluk">İlk lafı sen at. Yazılanlar oda kapanınca silinir.</p>
+        <ol id="messages" aria-label="Mesajlar" role="log"></ol>
+      </div>
+      <button id="chat-jump" class="yeni-mesaj" type="button" hidden></button>
+      <p id="chat-status" class="uyari" role="status"></p>
+      <form id="chat-form">
+        <textarea id="chat-text" rows="1" maxlength="1000" placeholder="Odaya yaz" aria-label="Mesaj"></textarea>
+        <button type="submit" class="gonder" title="Gönder" aria-label="Gönder"><svg class="ikon" aria-hidden="true"><use href="#i-send"/></svg></button>
+      </form>
+    </aside>
+    <div id="audio"></div>
+  </div>
+</body>
+</html>
