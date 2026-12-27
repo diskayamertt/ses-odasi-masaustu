@@ -1,0 +1,101 @@
+name: Çift yönlü mikrofon testi
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  voice:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm install --no-save --no-package-lock playwright
+      - run: npx playwright install --with-deps chromium
+      - name: v1.0.0 ve v1.1.0 mikrofon akışını ölç
+        run: |
+          set -euo pipefail
+          git show 5d33414f40bbf01cde1ec3158c17dfef28f83b69:desktop-source.zip > old.zip
+          git show f6951bf360fd9c5edbb3865976b774e08c3ed98e:desktop-source.zip > new.zip
+          python -m zipfile -e old.zip old
+          python -m zipfile -e new.zip new
+          cat > voice-test.mjs <<'JS'
+          import assert from 'node:assert/strict';
+          import { spawn } from 'node:child_process';
+          import { once } from 'node:events';
+          import { chromium } from 'playwright';
+
+          const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
+          async function measure(page) {
+            return page.evaluate(async () => {
+              const track = document.querySelector('#audio audio')?.srcObject?.getAudioTracks()[0];
+              if (!track) return false;
+              const context = new AudioContext();
+              const source = context.createMediaStreamSource(new MediaStream([track]));
+              const analyser = context.createAnalyser();
+              source.connect(analyser);
+              const samples = new Float32Array(analyser.fftSize);
+              try {
+                await context.resume();
+                for (let i = 0; i < 30; i++) {
+                  analyser.getFloatTimeDomainData(samples);
+                  if (samples.some(sample => Math.abs(sample) > 0.01)) return true;
+                  await new Promise(resolve => setTimeout(resolve, 100));
+                }
+                return false;
+              } finally { await context.close(); }
+            });
+          }
+
+          async function pair(folder) {
+            const app = spawn(process.execPath, ['server.mjs'], {
+              cwd: folder, env: { ...process.env, HOST: '127.0.0.1', PORT: '0' }, stdio: ['ignore','pipe','inherit'],
+            });
+            const pages = await Promise.all([browser.newPage(), browser.newPage()]);
+            try {
+              const [data] = await once(app.stdout, 'data');
+              const origin = String(data).trim().match(/http:\/\/localhost:\d+/)[0].replace('localhost', '127.0.0.1');
+              for (const page of pages) {
+                await page.addInitScript(() => {
+                  Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async () => {
+                    const context = new AudioContext();
+                    const signal = context.createOscillator();
+                    const gain = context.createGain();
+                    gain.gain.value = 0.15;
+                    const stream = context.createMediaStreamDestination();
+                    signal.connect(gain).connect(stream);
+                    signal.start();
+                    await context.resume();
+                    return stream.stream;
+                  } });
+                });
+              }
+              for (const [index, page] of pages.entries()) {
+                await page.goto(index ? pages[0].url() : origin);
+                await page.locator('#name').fill(index ? 'Davetli' : 'Host');
+                await page.locator('#join').click();
+                await page.locator('#room').waitFor({ state: 'visible', timeout: 8000 });
+              }
+              for (const page of pages) await page.getByText('Ses bağlantısı açık', { exact: true }).waitFor({ state: 'visible', timeout: 12000 });
+              const [hostHears, guestHears] = await Promise.all(pages.map(measure));
+              const hostStarts = await pages[0].evaluate(() => [...session.peers.values()][0].initiator);
+              return { hostHears, guestHears, hostStarts };
+            } finally {
+              await Promise.all(pages.map(page => page.close()));
+              app.kill();
+            }
+          }
+          try {
+            const previous = await pair('old');
+            const updated = await pair('new');
+            console.log('v1.0.0', JSON.stringify(previous));
+            console.log('v1.1.0', JSON.stringify(updated));
+            assert.equal(updated.hostHears && updated.guestHears, true, 'The updated version must carry live audio in both directions');
+          } finally { await browser.close(); }
+          JS
+          node voice-test.mjs
