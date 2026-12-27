@@ -1,0 +1,70 @@
+name: Masaüstü paketleri
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            suffix: windows-x64
+            target: --win --x64
+            asset: cloudflared-windows-amd64.exe
+            sha: d0e5ea55d46d0d28e5b55029f5a960b08751594634eb75e43652aeeb0082bcba
+          - runner: macos-15
+            suffix: macos-arm64
+            target: --mac --arm64
+            asset: cloudflared-darwin-arm64.tgz
+            sha: 95b34a85e06aa1d11e3b62fc305fa41078f33db0774f9c6ef5a298f52b1ba9dc
+          - runner: macos-15-intel
+            suffix: macos-x64
+            target: --mac --x64
+            asset: cloudflared-darwin-amd64.tgz
+            sha: 0a36e20797f48bf8db09baa95a99a5f1293ebdc027b46ad9bc82b3166e0d791b
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Masaüstü kaynak paketini aç
+        working-directory: .
+        shell: bash
+        run: if [ ! -f desktop/package.json ]; then python -m zipfile -e desktop-source.zip .; fi
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Cloudflared 2026.12.0 doğrula ve ekle
+        shell: bash
+        env:
+          ASSET: ${{ matrix.asset }}
+          SHA256: ${{ matrix.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p tools
+          curl --fail --silent --show-error --location --retry 3 "https://github.com/cloudflare/cloudflared/releases/download/2026.12.0/$ASSET" -o "$ASSET"
+          node -e 'const {createHash}=require("node:crypto");const {readFileSync}=require("node:fs");if(createHash("sha256").update(readFileSync(process.env.ASSET)).digest("hex")!==process.env.SHA256)throw new Error("SHA-256 mismatch");'
+          case "$ASSET" in
+            *.exe) mv "$ASSET" tools/cloudflared.exe ;;
+            *.tgz) tar -xzf "$ASSET" -C tools cloudflared && chmod 755 tools/cloudflared ;;
+          esac
+          curl --fail --silent --show-error --location --retry 3 https://raw.githubusercontent.com/cloudflare/cloudflared/2026.12.0/LICENSE -o tools/cloudflared-LICENSE
+      - run: npm install --no-audit --no-fund
+      - run: npm run check
+      - run: npm run dist -- ${{ matrix.target }}
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ses-Odasi-${{ matrix.suffix }}
+          path: |
+            desktop/dist/*.dmg
+            desktop/dist/*.exe
+          if-no-files-found: error
+          retention-days: 21
