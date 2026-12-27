@@ -1,9 +1,28 @@
 name: Masaüstü paketleri
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: v1.1.0 sürümünü yayınla
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
+  browser-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: if [ ! -f desktop/package.json ]; then python -m zipfile -e desktop-source.zip .; fi
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm install --no-save --no-package-lock playwright
+      - run: npx playwright install --with-deps chromium
+      - run: node test/media-smoke.mjs
   package:
     timeout-minutes: 25
     strategy:
@@ -69,3 +88,39 @@ jobs:
             desktop/dist/*.exe
           if-no-files-found: error
           retention-days: 21
+  publish:
+    if: inputs.publish
+    needs: [package, browser-test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Ses-Odasi-*
+          merge-multiple: true
+          path: dist
+      - name: Ekran ve ses güncellemesini yayınla
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          win=dist/Ses-Odasi-1.1.0-win-x64.exe
+          arm=dist/Ses-Odasi-1.1.0-mac-arm64.dmg
+          intel=dist/Ses-Odasi-1.1.0-mac-x64.dmg
+          for asset in "$win" "$arm" "$intel"; do test -s "$asset"; done
+          cat > release-notes.md <<'NOTES'
+          ## v1.1.0
+
+          - Bir ekranı veya pencereyi odaya paylaşma.
+          - Katılımcı başına yerel ses seviyesi.
+          - Kendi ses dosyanı odaya çalabileceğin Müzik paneli ve ayrı müzik sesi ayarı.
+          - Altı kişilik oda. Masaüstü ve tarayıcıdan katılım.
+
+          Windows x64, Apple Silicon ve Intel Mac paketleri mevcut. Paketler yayıncı sertifikasıyla imzalanmadığından işletim sistemi ilk açılışta uyarı gösterebilir.
+          NOTES
+          gh release create v1.1.0 "$win#Windows x64" "$arm#macOS Apple Silicon" "$intel#macOS Intel" --target "$GITHUB_SHA" --title 'Ses Odası Masaüstü v1.1.0' --notes-file release-notes.md --draft
+          test "$(gh release view v1.1.0 --json assets --jq '.assets | length')" -eq 3
+          gh release edit v1.1.0 --draft=false --latest
