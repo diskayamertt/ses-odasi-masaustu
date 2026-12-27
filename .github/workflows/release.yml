@@ -1,0 +1,42 @@
+name: Ses Odası v1.0.0 sürümünü yayınla
+on:
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: '52129089876'
+          pattern: Ses-Odasi-*
+          merge-multiple: true
+          path: dist
+      - name: Üç paketi doğrula ve v1.0.0 sürümünü yayınla
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          win=dist/Ses-Odasi-1.0.0-win-x64.exe
+          arm=dist/Ses-Odasi-1.0.0-mac-arm64.dmg
+          intel=dist/Ses-Odasi-1.0.0-mac-x64.dmg
+          for asset in "$win" "$arm" "$intel"; do test -s "$asset"; done
+          cat > release-notes.md <<'NOTES'
+          ## İlk masaüstü sürümü
+
+          Bilgisayarında **Sunucuyu başlat** seçeneğini kullan, oda oluştur ve geçici HTTPS davet bağlantısını paylaş. Arkadaşların tarayıcıdan veya masaüstü uygulamasından katılabilir. Bir odada en fazla dört kişi bulunabilir.
+
+          - **Windows x64** — EXE kurucu.
+          - **Mac Apple Silicon** — ARM64 DMG.
+          - **Mac Intel** — x64 DMG.
+
+          Sunucuyu durdurduğunda davet bağlantısı kapanır. Kurulum paketleri geliştirici sertifikasıyla imzalanmadığından işletim sistemi ilk açılışta uyarı gösterebilir.
+          NOTES
+          gh release create v1.0.0             "$win#Windows x64" "$arm#macOS Apple Silicon" "$intel#macOS Intel"             --target 5d33414f40bbf01cde1ec3158c17dfef28f83b69             --title 'Ses Odası Masaüstü v1.0.0' --notes-file release-notes.md --draft
+          test "$(gh release view v1.0.0 --json assets --jq '.assets | length')" -eq 3
+          gh release edit v1.0.0 --draft=false --latest
