@@ -24,6 +24,8 @@
     <symbol id="i-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5l14 14M19 5L5 19"/></symbol>
     <symbol id="i-full" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></symbol>
     <symbol id="i-volume" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9zM16.500 9a4 4 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/></symbol>
+    <symbol id="i-volume-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9zM17 10l4 4M21 10l-4 4"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></symbol>
     <symbol id="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15M13 6l6 6-6 6"/></symbol>
   </svg>
 
@@ -55,6 +57,7 @@
         <button id="screen" class="ana" type="button" aria-pressed="false"><svg class="ikon" aria-hidden="true"><use href="#i-screen"/></svg><span>Yayın başlat</span></button>
         <button id="mic" type="button"><svg class="ikon" aria-hidden="true"><use href="#i-mic"/></svg><span>Mikrofonu kapat</span></button>
         <button id="sound" type="button"><svg class="ikon" aria-hidden="true"><use href="#i-sound"/></svg><span>Sesi kapat</span></button>
+        <button type="button" popovertarget="stream-settings" title="Yayın ayarları" aria-label="Yayın ayarları"><svg class="ikon" aria-hidden="true"><use href="#i-settings"/></svg><span>Yayın ayarları</span></button>
         <button id="leave" class="ayril" type="button" title="Odadan ayrıl" aria-label="Odadan ayrıl"><svg class="ikon" aria-hidden="true"><use href="#i-leave"/></svg><span>Odadan ayrıl</span></button>
       </div>
     </aside>
@@ -85,7 +88,13 @@
             <strong id="screen-title"></strong>
             <span id="live-time" class="sayi"></span>
             <span id="live-viewers" class="soluk"></span>
+            <span id="live-quality" class="soluk sayi"></span>
+            <div id="stream-sound" class="yayin-ses">
+              <button id="stream-mute" type="button" title="Yayın sesini kapat" aria-label="Yayın sesini kapat"><svg class="ikon" aria-hidden="true"><use href="#i-volume"/></svg><span></span></button>
+              <input id="stream-volume" type="range" min="0" max="100" value="100" title="Yalnızca sende değişir" aria-label="Yayın sesi, yalnızca sende">
+            </div>
             <button id="end-screen" type="button" hidden>Yayını bitir</button>
+            <button id="open-settings" type="button" popovertarget="stream-settings" title="Yayın ayarları" aria-label="Yayın ayarları"><svg class="ikon" aria-hidden="true"><use href="#i-settings"/></svg></button>
             <button id="expand-screen" type="button"><svg class="ikon" aria-hidden="true"><use href="#i-full"/></svg><span>Tam ekran</span></button>
           </div>
         </div>
@@ -151,6 +160,23 @@
         <button type="submit" class="gonder" title="Gönder" aria-label="Gönder"><svg class="ikon" aria-hidden="true"><use href="#i-send"/></svg></button>
       </form>
     </aside>
+    <form id="stream-settings" class="ayarlar" popover aria-labelledby="settings-label">
+      <h2 id="settings-label">Yayın ayarları</h2>
+      <fieldset>
+        <legend>Görüntü</legend>
+        <label><input type="radio" name="height" value="1080" checked><span>1080p</span></label>
+        <label><input type="radio" name="height" value="2160"><span>4K</span></label>
+      </fieldset>
+      <fieldset>
+        <legend>Kare hızı</legend>
+        <label><input type="radio" name="fps" value="30"><span>30 fps</span></label>
+        <label><input type="radio" name="fps" value="60" checked><span>60 fps</span></label>
+      </fieldset>
+      <p class="soluk">Oyun için 60 fps, yazı ve ayrıntı için 30 fps seç. Ekranın 4K değilse yayın kendi çözünürlüğünde gider.</p>
+      <label class="secim"><input id="send-sound" type="checkbox" checked> Bilgisayarın sesini de yayınla</label>
+      <p id="sound-note" class="soluk" hidden>Bu yayın sessiz başladı. Ses için yayını bitirip yeniden başlat.</p>
+      <p id="stream-stats" class="soluk sayi"></p>
+    </form>
     <div id="audio"></div>
   </div>
 </body>

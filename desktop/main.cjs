@@ -56,7 +56,7 @@ function configurePermissions() {
     const contents = request.frame && webContents.fromFrame(request.frame);
     if (!contents || request.frame !== contents.mainFrame ||
         !allowed(contents, request.securityOrigin, { isMainFrame: true }) ||
-        !request.userGesture || !request.videoRequested || request.audioRequested) {
+        !request.userGesture || !request.videoRequested) {
       callback({});
       return;
     }
@@ -78,7 +78,9 @@ function configurePermissions() {
         cancelId: sources.length,
         noLink: true,
       });
-      callback(sources[response] ? { video: sources[response] } : {});
+      // Sedir'in kendi sesi hariç bilgisayar sesi: arkadaşların kendilerini yankı olarak duymaz.
+      const audio = request.audioRequested && process.platform === 'win32' ? 'loopbackWithoutChrome' : undefined;
+      callback(sources[response] ? { video: sources[response], ...(audio && { audio }) } : {});
     } catch {
       callback({});
     }

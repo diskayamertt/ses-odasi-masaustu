@@ -56,13 +56,13 @@ try {
     page.on('pageerror', error => { console.error(error); process.exitCode = 1; });
   }
   await host.addInitScript(() => {
-    Object.defineProperty(navigator.mediaDevices, 'getDisplayMedia', { value: async () => {
+    Object.defineProperty(navigator.mediaDevices, 'getDisplayMedia', { value: async options => {
       const canvas = document.createElement('canvas');
-      canvas.width = 640;
-      canvas.height = 360;
+      canvas.width = 1920;
+      canvas.height = 1080;
       const ctx = canvas.getContext('2d');
       let frame = 0;
-      const stream = canvas.captureStream(10);
+      const stream = canvas.captureStream(60);
       const timer = setInterval(() => {
         if (stream.getVideoTracks()[0].readyState !== 'live') {
           clearInterval(timer);
@@ -70,7 +70,19 @@ try {
         }
         ctx.fillStyle = frame++ % 2 ? '#369889' : '#234955';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
-      }, 100);
+      }, 1000 / 60);
+      // Yalnızca sol kanal: yayın sesinin stereo ulaştığını da gösterir.
+      const context = new AudioContext();
+      const tone = context.createOscillator();
+      const merger = context.createChannelMerger(2);
+      const output = context.createMediaStreamDestination();
+      tone.connect(merger, 0, 0);
+      merger.connect(output);
+      tone.start();
+      if (options.audio) stream.addTrack(output.stream.getAudioTracks()[0]);
+      window.captureOptions = options;
+      const track = stream.getVideoTracks()[0];
+      track.applyConstraints = async constraints => { window.lastConstraints = constraints; };
       return stream;
     } });
   });
@@ -90,8 +102,57 @@ try {
   await guest.waitForFunction(() => document.querySelector('#screen-view').videoWidth >= 300, null, { timeout: 15_000 });
   await guest.locator('#live-badge').waitFor({ state: 'visible' });
   assert.equal(await guest.locator('#screen-view').evaluate(video => video.controls), false);
+  const asked = await host.evaluate(() => window.captureOptions);
+  assert.deepEqual([asked.video.height.max, asked.video.frameRate.max, asked.audio.restrictOwnAudio], [1080, 60, true]);
+  // Yayın sesi stereo gelir ve yalnızca izleyende kısılır.
+  const channels = await guest.evaluate(async () => {
+    const context = new AudioContext();
+    const track = document.querySelectorAll('#audio audio')[2].srcObject.getAudioTracks()[0];
+    const splitter = context.createChannelSplitter(2);
+    context.createMediaStreamSource(new MediaStream([track])).connect(splitter);
+    const meters = [0, 1].map(channel => {
+      const meter = context.createAnalyser();
+      splitter.connect(meter, channel);
+      return meter;
+    });
+    await context.resume();
+    await new Promise(resolve => setTimeout(resolve, 1200));
+    const peaks = meters.map(meter => {
+      const data = new Float32Array(meter.fftSize);
+      meter.getFloatTimeDomainData(data);
+      return Math.max(...data);
+    });
+    await context.close();
+    return peaks;
+  });
+  assert.ok(channels[0] > 0.2 && channels[1] < channels[0] / 5, 'Stream sound is stereo: ' + channels);
+  const streamVolume = () => guest.locator('#audio audio').nth(2).evaluate(audio => audio.volume);
+  await guest.locator('#stream-volume').fill('40');
+  assert.equal(await streamVolume(), 0.4);
+  await guest.locator('#stream-mute').click();
+  assert.equal(await streamVolume(), 0);
+  await guest.locator('#stream-mute').click();
+  assert.equal(await streamVolume(), 0.4);
+  assert.equal(await host.locator('#stream-sound').isVisible(), false);
+  // Ayarlar yayın sürerken gönderene uygulanır ve hatırlanır.
+  await host.locator('#open-settings').click();
+  await host.getByText('4K', { exact: true }).click();
+  await host.getByText('30 fps', { exact: true }).click();
+  await host.waitForFunction(() => window.lastConstraints?.height.max === 2160 && window.lastConstraints.frameRate.max === 30);
+  await host.getByText('Giden: ').waitFor();
+  assert.match(await host.evaluate(() => localStorage.getItem('sedir-yayin')), /"height":2160,"fps":30/);
+  await host.getByText('1080p', { exact: true }).click();
+  await host.getByText('60 fps', { exact: true }).click();
+  await host.keyboard.press('Escape');
+  await guest.locator('#live-quality', { hasText: 'fps' }).waitFor();
+
   await guest.locator('#expand-screen').click();
   await guest.waitForFunction(() => document.fullscreenElement?.id === 'stage');
+  // Ayarlar tam ekranda da açılır.
+  await guest.locator('#open-settings').click();
+  await guest.locator('#stream-settings').waitFor({ state: 'visible' });
+  await guest.locator('#open-settings').click();
+  await guest.locator('#stream-settings').waitFor({ state: 'hidden' });
   await guest.locator('#expand-screen').click();
   await guest.waitForFunction(() => !document.fullscreenElement);
   await guest.evaluate(() => { Element.prototype.requestFullscreen = () => Promise.reject(new Error('denied')); });
@@ -182,7 +243,7 @@ try {
   await guest.getByText('Ada ses dosyası çalıyor.', { exact: true }).waitFor({ state: 'hidden' });
   await guest.setViewportSize({ width: 390, height: 844 });
   assert.equal(await guest.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-  console.log('PASS: volume, live stage, fullscreen and its fallback, chat, synchronized video and queue, remote music samples, and mobile layout.');
+  console.log('PASS: volume, live stage, stream quality settings, stereo stream sound, fullscreen and its fallback, chat, synchronized video and queue, remote music samples, and mobile layout.');
 } finally {
   await browser?.close();
   server.kill();

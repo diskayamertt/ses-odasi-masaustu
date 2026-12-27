@@ -48,7 +48,7 @@ async function readBody(req) {
   let size = 0;
   for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     size += chunk.length;
-    if (size > 16_384) {
+    if (size > 65_536) {
       req.resume();
       throw error(413, 'İstek çok büyük.');
     }
@@ -260,7 +260,7 @@ function signal(member, body) {
   if (!target || target === member) return;
   const { data } = body;
   const validDescription = ['offer', 'answer'].includes(data?.description?.type) &&
-    typeof data.description.sdp === 'string' && data.description.sdp.length <= 12_000;
+    typeof data.description.sdp === 'string' && data.description.sdp.length <= 40_000;
   const validCandidate = typeof data?.candidate?.candidate === 'string' && data.candidate.candidate.length <= 1_500;
   if (!validDescription && !validCandidate && data?.restart !== true) throw error(400, 'Geçersiz bağlantı mesajı.');
   if (target.signals.length >= 256) throw error(429, 'Bağlantı kuyruğu dolu.');

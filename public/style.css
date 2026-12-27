@@ -36,7 +36,7 @@ button {
 button:hover:enabled { background: var(--cizgi); }
 button:disabled { opacity: .5; cursor: default; }
 :focus-visible { outline: 2px solid var(--vurgu); outline-offset: 2px; }
-input:not([type="range"], [type="file"]), textarea {
+input:not([type="range"], [type="file"], [type="radio"], [type="checkbox"]), textarea {
   width: 100%; min-height: 40px; padding: 8px 12px;
   border: 1px solid var(--kenar); border-radius: 6px; background: var(--zemin);
 }
@@ -107,8 +107,8 @@ input[type="range"] { min-width: 0; height: 24px; margin: 0; accent-color: var(-
 .sessiz .minder { opacity: .65; }
 .bos-minder { justify-content: flex-start; gap: 12px; width: 100%; padding: 0; background: transparent; color: var(--soluk); font-weight: 400; }
 .bos-minder .minder { border: 2px dashed var(--kenar); color: var(--soluk); }
-.kumanda { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 12px 16px 16px; border-top: 1px solid var(--cizgi); }
-.kumanda button { min-height: 44px; }
+.kumanda { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 12px 16px 16px; border-top: 1px solid var(--cizgi); }
+.kumanda button { min-height: 44px; padding: 4px 8px; }
 .kumanda .ana { grid-column: 1 / -1; }
 .kumanda button:not(.ana) span { display: none; }
 .kapali { color: var(--hata); }
@@ -136,6 +136,40 @@ input[type="range"] { min-width: 0; height: 24px; margin: 0; accent-color: var(-
 .yayin-serit strong { overflow: hidden; text-overflow: ellipsis; }
 .yayin-serit button { flex: none; }
 #live-viewers { margin-right: auto; }
+.yayin { container-type: inline-size; }
+@container (max-width: 840px) {
+  #live-viewers, .yayin-serit button span { display: none; }
+  #live-time { margin-right: auto; }
+}
+@container (max-width: 600px) {
+  .yayin-serit { padding: 4px 12px; gap: 8px; }
+  .yayin-serit .yayin-ses input { width: 64px; }
+}
+@container (max-width: 480px) { #live-quality { display: none; } }
+@container (max-width: 380px) {
+  #live-time { display: none; }
+  .yayin-serit strong { margin-right: auto; }
+}
+.yayin-ses { display: flex; align-items: center; gap: 4px; }
+.yayin-ses input { width: 96px; height: 40px; }
+.yayin-ses button, #open-settings { width: 40px; padding: 0; background: transparent; }
+.yayin-ses button:hover:enabled, #open-settings:hover { background: var(--yuzey); }
+.yayin-ses button span { display: none; }
+
+.ayarlar { width: min(360px, calc(100vw - 24px)); padding: 24px; border: 1px solid var(--cizgi); border-radius: 10px; background: var(--panel); color: var(--metin); }
+.ayarlar:popover-open { display: grid; gap: 16px; }
+.ayarlar h2 { font-size: 20px; }
+.ayarlar p { font-size: 13px; }
+.ayarlar p:empty { display: none; }
+.ayarlar fieldset { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0; padding: 0; border: 0; }
+.ayarlar legend { padding: 0 0 8px; font-weight: 650; }
+.ayarlar fieldset input { position: absolute; opacity: 0; }
+.ayarlar fieldset span { display: grid; place-items: center; min-height: 40px; border-radius: 6px; background: var(--yuzey); font-weight: 650; cursor: pointer; }
+.ayarlar fieldset span:hover { background: var(--cizgi); }
+.ayarlar :checked + span, .ayarlar :checked + span:hover { background: var(--vurgu); color: var(--koyu); }
+.ayarlar :focus-visible + span { outline: 2px solid var(--vurgu); outline-offset: 2px; }
+.secim { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+.secim input { width: 20px; height: 20px; min-height: 0; margin: 0; accent-color: var(--vurgu); }
 .canli { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; border-radius: 4px; background: var(--canli); color: #fff; font-size: 13px; font-weight: 650; line-height: 24px; }
 .canli::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #fff; animation: nabiz 2s infinite; }
 @keyframes nabiz { 50% { opacity: .35; } }
@@ -224,9 +258,6 @@ summary { display: list-item; padding: 8px 0; cursor: pointer; color: var(--solu
   .kumanda { grid-area: 6 / 1; }
   .kumanda button:not(.ana) { width: 44px; padding: 0; }
   .kumanda button:not(.ana) span { display: none; }
-  .yayin-serit { padding: 4px 12px; gap: 8px; }
-  #live-viewers, .yayin-serit button span { display: none; }
-  #live-time { margin-right: auto; }
   .video-kumanda { padding: 4px 12px; }
   .video-satir { gap: 4px; }
   .video-ses .ikon { display: none; }

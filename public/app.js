@@ -9,6 +9,8 @@ const publicHost = (() => {
   const value = new URLSearchParams(location.search).get('yayin');
   return /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/i.test(value ?? '') ? value : null;
 })();
+// Oyun sesi işlenmeden gitsin; odadaki konuşmalar yayına geri karışmasın.
+const streamAudio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, restrictOwnAudio: true };
 const stun = [{ urls: 'stun:stun.cloudflare.com:3478' }];
 const audioConstraints = { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } };
 let session = null;
@@ -234,6 +236,14 @@ function closePeer(peer) {
   peer.audio.remove();
   peer.music.srcObject = null;
   peer.music.remove();
+  peer.screenAudio.srcObject = null;
+  peer.screenAudio.remove();
+}
+
+// Dosya ve yayın sesi (3. ve 4. bölüm) konuşma için ayarlı tek kanal yerine stereo gitsin.
+function stereo(sdp) {
+  return sdp.split(/(?=^m=)/m).map((section, index) => index < 3 ? section :
+    section.replace(/^(a=rtpmap:(\d+) opus[^]*?a=fmtp:\2 [^\r\n]*)/m, '$1;stereo=1;sprop-stereo=1;maxaveragebitrate=192000')).join('');
 }
 
 function outgoing(state, peer, data) {
@@ -255,7 +265,7 @@ function runPeer(state, peer, operation) {
 }
 
 async function sendDescription(state, peer, description) {
-  await peer.pc.setLocalDescription(description);
+  await peer.pc.setLocalDescription({ type: description.type, sdp: stereo(description.sdp) });
   await outgoing(state, peer, { description: peer.pc.localDescription.toJSON() });
 }
 
@@ -287,13 +297,20 @@ function startPlayback(state, audio) {
 }
 
 async function syncOutgoingTracks(state, peer) {
-  const [voice, video, music] = peer.pc.getTransceivers();
-  if (!voice || !video || !music || peer.pc.signalingState === 'closed') return;
-  for (const transceiver of [voice, video, music]) transceiver.direction = 'sendrecv';
+  const [voice, video, music, screenAudio] = peer.pc.getTransceivers();
+  if (!screenAudio || peer.pc.signalingState === 'closed') return;
+  for (const transceiver of [voice, video, music, screenAudio]) transceiver.direction = 'sendrecv';
+  if (!peer.grouped) {
+    // Aynı akışta olmaları görüntü ile sesi eş zamanlı tutar.
+    const stream = new MediaStream();
+    for (const { sender } of [video, screenAudio]) sender.setStreams?.(stream);
+    peer.grouped = true;
+  }
   await Promise.all([
     voice.sender.replaceTrack(state.stream?.getAudioTracks()[0] ?? null),
     video.sender.replaceTrack(state.screenStream?.getVideoTracks()[0] ?? null),
     music.sender.replaceTrack(state.musicSource?.track ?? null),
+    screenAudio.sender.replaceTrack(state.screenStream?.getAudioTracks()[0] ?? null),
   ]);
 }
 
@@ -306,8 +323,9 @@ function addPeer(state, id) {
   const pc = new RTCPeerConnection({ iceServers: state.iceServers });
   const audio = createAudio(state, state.volumes.get(id) ?? 1);
   const music = createAudio(state, musicLevel());
+  const screenAudio = createAudio(state, streamLevel());
   const peer = {
-    id, pc, audio, music, initiator: state.id < id, screenStream: null,
+    id, pc, audio, music, screenAudio, grouped: false, slowFor: 0, initiator: state.id < id, screenStream: null,
     sending: Promise.resolve(), work: Promise.resolve(), pending: [], meter: null, problem: false,
   };
   state.peers.set(id, peer);
@@ -317,7 +335,7 @@ function addPeer(state, id) {
   pc.onconnectionstatechange = () => {
     if (pc.connectionState === 'connected') {
       peer.problem = false;
-      tuneScreen(state);
+      void tuneScreen(state);
     }
     status(state);
   };
@@ -331,6 +349,9 @@ function addPeer(state, id) {
     } else if (position === 2) {
       music.srcObject = stream;
       startPlayback(state, music);
+    } else if (position === 3) {
+      screenAudio.srcObject = stream;
+      startPlayback(state, screenAudio);
     } else if (position === 0) {
       audio.srcObject = stream;
       peer.meter?.source.disconnect();
@@ -339,7 +360,7 @@ function addPeer(state, id) {
     }
   };
   if (peer.initiator) {
-    for (const kind of ['audio', 'video', 'audio']) pc.addTransceiver(kind, { direction: 'sendrecv' });
+    for (const kind of ['audio', 'video', 'audio', 'audio']) pc.addTransceiver(kind, { direction: 'sendrecv' });
     void runPeer(state, peer, async () => {
       await syncOutgoingTracks(state, peer);
       await offer(state, peer);
@@ -347,17 +368,100 @@ function addPeer(state, id) {
   }
 }
 
-// Her izleyiciye ayrı kopya gider; toplam yükleme hızı kalabalıkta da sınırlı kalsın.
-function tuneScreen(state) {
-  const maxBitrate = Math.min(2_500_000, Math.round(7_500_000 / Math.max(1, state.peers.size)));
-  for (const { pc } of state.peers.values()) {
-    const sender = pc.getTransceivers()[1]?.sender;
-    const parameters = sender?.getParameters();
-    if (pc.connectionState !== 'connected' || !parameters?.encodings?.length) continue;
-    parameters.encodings[0].maxBitrate = maxBitrate;
-    parameters.encodings[0].maxFramerate = 30;
-    void sender.setParameters(parameters).catch(() => {});
+function streamChoice() {
+  const data = new FormData(el.streamSettings);
+  const height = Number(data.get('height'));
+  const fps = Number(data.get('fps'));
+  return { height, fps, video: { width: { max: height * 16 / 9 }, height: { max: height }, frameRate: { ideal: fps, max: fps } } };
+}
+
+// İzleyicinin de açabildiği biçimler içinden ekran kartının kodladığı ilkini seçer.
+async function pickCodec(codecs, video) {
+  for (const type of ['video/H265', 'video/AV1', 'video/H264']) {
+    for (const codec of codecs.filter(item => item.mimeType === type)) {
+      const contentType = type + (codec.sdpFmtpLine ? ';' + codec.sdpFmtpLine : '');
+      const info = await navigator.mediaCapabilities.encodingInfo({ type: 'webrtc', video: { ...video, contentType } }).catch(() => null);
+      if (info?.supported && info.smooth && info.powerEfficient) return codec;
+    }
   }
+  return codecs.find(item => item.mimeType === 'video/H264');
+}
+
+// Üst sınırlar kaliteyi belirler; bağlantı yetmezse WebRTC hızı kendisi düşürür.
+async function tuneScreen(state) {
+  const track = state.screenStream?.getVideoTracks()[0];
+  if (!track) return;
+  const { fps } = streamChoice();
+  const { width = 1920, height = 1080 } = track.getSettings();
+  const bitrate = Math.min(40_000_000, Math.round(width * height * fps / 10));
+  await Promise.all([...state.peers.values()].map(async peer => {
+    const { pc } = peer;
+    const sender = pc.getTransceivers()[1]?.sender;
+    if (pc.connectionState !== 'connected' || !sender) return;
+    const codec = await pickCodec(sender.getParameters().codecs ?? [], { width, height, bitrate, framerate: fps }).catch(() => null);
+    const apply = codec => {
+      const parameters = sender.getParameters();
+      if (!parameters.encodings?.length) return;
+      Object.assign(parameters.encodings[0], { maxBitrate: bitrate, maxFramerate: fps }, codec && { codec });
+      parameters.degradationPreference = peer.slowFor >= 5 ? 'maintain-framerate' : 'maintain-resolution';
+      return sender.setParameters(parameters);
+    };
+    // Biçim seçimini desteklemeyen tarayıcıda sınırlar yine uygulanır.
+    await apply(codec).catch(() => apply()).catch(() => {});
+  }));
+}
+
+async function changeStream(state) {
+  const track = state.screenStream?.getVideoTracks()[0];
+  if (!track) return;
+  try {
+    await track.applyConstraints(streamChoice().video);
+    for (const peer of state.peers.values()) peer.slowFor = 0;
+    await tuneScreen(state);
+  } catch {
+    if (isActive(state)) el.roomNote.textContent = 'Yayın kalitesi değiştirilemedi. Yayını yeniden başlat.';
+  }
+}
+
+// Önce tam çözünürlük denenir. 60 fps seçiliyken bir izleyiciye giden kare hızı 5 saniye
+// düşük kalırsa o izleyici için çözünürlük feda edilir; hareketsiz ekran buna sayılmaz.
+function keepSmooth(state, peer, reports) {
+  if (peer.slowFor >= 5 || streamChoice().fps !== 60) return;
+  const video = [...reports.values()].filter(report => report.kind === 'video');
+  const source = video.find(report => report.type === 'media-source')?.framesPerSecond ?? 0;
+  const sent = video.find(report => report.type === 'outbound-rtp')?.framesPerSecond ?? 0;
+  peer.slowFor = source >= 30 && sent < source * 0.75 ? peer.slowFor + 1 : 0;
+  if (peer.slowFor === 5) void tuneScreen(state);
+}
+
+async function readStats(state) {
+  const sharing = Boolean(state.screenStream);
+  const owner = state.people.find(person => person.screen);
+  const peers = sharing ? [...state.peers.values()] : [state.peers.get(owner?.id)].filter(Boolean);
+  let worst;
+  for (const peer of peers) {
+    const reports = await peer.pc.getStats().catch(() => new Map());
+    if (sharing) keepSmooth(state, peer, reports);
+    for (const report of reports.values()) {
+      if (report.type !== (sharing ? 'outbound-rtp' : 'inbound-rtp') || report.kind !== 'video' || !report.frameWidth) continue;
+      const bytes = report.bytesSent ?? report.bytesReceived;
+      const last = peer.lastStats;
+      peer.lastStats = { bytes, time: report.timestamp };
+      const speed = last && bytes >= last.bytes ? (bytes - last.bytes) * 8 / (report.timestamp - last.time) / 1000 : null;
+      if (!worst || (report.framesPerSecond ?? 0) < (worst.report.framesPerSecond ?? 0)) worst = { report, speed };
+    }
+  }
+  if (!isActive(state)) return;
+  const { report, speed } = worst ?? {};
+  const fps = Math.round(report?.framesPerSecond ?? 0);
+  el.liveQuality.textContent = report ? Math.min(report.frameWidth, report.frameHeight) + 'p ' + fps + ' fps' : '';
+  const limit = { bandwidth: 'İnternet hızı kaliteyi sınırlıyor.', cpu: 'Bilgisayarın hızı kaliteyi sınırlıyor.' }[report?.qualityLimitationReason];
+  el.streamStats.textContent = !report ? (sharing ? 'Odada izleyen olunca yayın hızı burada görünür.' : '') : [
+    (sharing ? 'Giden: ' : 'Gelen: ') + report.frameWidth + '×' + report.frameHeight + ', ' + fps + ' fps' +
+      (speed === null ? '' : ', ' + speed.toFixed(1).replace('.', ',') + ' Mb/sn') + '.',
+    report.powerEfficientEncoder !== undefined && 'Görüntüyü ' + (report.powerEfficientEncoder ? 'ekran kartı' : 'işlemci') + ' hazırlıyor.',
+    limit,
+  ].filter(Boolean).join(' ');
 }
 
 async function receive(state, peer, data) {
@@ -545,6 +649,17 @@ function exit(message = '', keepInvite = true) {
   el.name.focus();
 }
 
+function streamLevel() {
+  return Number(el.streamVolume.value) / 100;
+}
+
+function applyStreamVolume() {
+  const level = streamLevel();
+  const label = level ? 'Yayın sesini kapat' : 'Yayın sesini aç';
+  setButton(el.streamMute, level ? 'volume' : 'volume-off', label);
+  if (session) for (const peer of session.peers.values()) peer.screenAudio.volume = level;
+}
+
 function musicLevel() {
   return Number(el.musicVolume.value) / 100;
 }
@@ -605,6 +720,11 @@ function refreshMedia(state) {
   const sharing = Boolean(state.screenStream);
   el.screenTitle.textContent = sharing ? 'Sen yayındasın' : screenOwner ? screenOwner.name + ' yayında' : '';
   el.endScreen.hidden = !sharing;
+  el.streamSound.hidden = sharing;
+  const silent = sharing && !state.screenStream.getAudioTracks().length;
+  el.sendSound.disabled = silent;
+  el.soundNote.hidden = !silent;
+  if (!stream) el.liveQuality.textContent = el.streamStats.textContent = '';
   setButton(el.screen, 'screen', sharing ? 'Yayını bitir' : 'Yayın başlat');
   el.screen.setAttribute('aria-pressed', String(sharing));
   el.screen.disabled = el.emptyScreen.disabled = Boolean(state.screenBusy || (!sharing &&
@@ -690,10 +810,10 @@ async function shareScreen(state) {
   let claimed = false;
   try {
     stream = await navigator.mediaDevices.getDisplayMedia({
-      audio: false,
-      video: { width: { max: 1920 }, height: { max: 1080 }, frameRate: { ideal: 30, max: 30 } },
+      audio: el.sendSound.checked && streamAudio, systemAudio: 'include', video: streamChoice().video,
     });
     const track = stream.getVideoTracks()[0];
+    if (track) track.contentHint = 'motion';
     if (!track || track.readyState !== 'live' || !isActive(state)) return;
     await call(state, 'media', { kind: 'screen', active: true });
     claimed = true;
@@ -704,7 +824,8 @@ async function shareScreen(state) {
     state.screenStream = stream;
     state.view = 'screen';
     await syncAllTracks(state);
-    tuneScreen(state);
+    // Seçim penceresi açıkken ayar değişmiş olabilir.
+    await changeStream(state);
   } catch (error) {
     if (isActive(state)) {
       el.roomNote.textContent = ['NotAllowedError', 'AbortError'].includes(error.name) ?
@@ -841,7 +962,30 @@ document.addEventListener('keydown', event => {
   if (event.key.toLowerCase() === 'f' && !event.repeat && !el.screenEmpty.checkVisibility() &&
       !event.target.closest('input, textarea')) void toggleFullscreen();
 });
-setInterval(() => { if (session) updateLive(session); }, 1000);
+setInterval(() => {
+  if (!session) return;
+  updateLive(session);
+  if (!el.screenPanel.hidden || session.screenStream) void readStats(session);
+}, 1000);
+
+el.streamSettings.addEventListener('submit', event => event.preventDefault());
+el.streamSettings.addEventListener('change', event => {
+  const { height, fps } = streamChoice();
+  try { localStorage.setItem('sedir-yayin', JSON.stringify({ height, fps, sound: el.sendSound.checked })); } catch {}
+  if (!session?.screenStream) return;
+  if (event.target === el.sendSound) {
+    for (const track of session.screenStream.getAudioTracks()) track.enabled = el.sendSound.checked;
+  } else void changeStream(session);
+});
+let lastVolume = 100;
+el.streamVolume.addEventListener('input', applyStreamVolume);
+el.streamMute.addEventListener('click', () => {
+  if (streamLevel()) {
+    lastVolume = el.streamVolume.value;
+    el.streamVolume.value = 0;
+  } else el.streamVolume.value = lastVolume;
+  applyStreamVolume();
+});
 
 function toggleScreen() {
   const state = session;
@@ -898,7 +1042,7 @@ el.sound.addEventListener('click', () => {
   state.deaf = !state.deaf;
   void state.context?.resume().catch(() => {});
   for (const peer of state.peers.values()) {
-    for (const audio of [peer.audio, peer.music]) {
+    for (const audio of [peer.audio, peer.music, peer.screenAudio]) {
       audio.muted = state.deaf;
       if (!state.deaf && audio.srcObject) startPlayback(state, audio);
     }
@@ -955,4 +1099,12 @@ el.retry.addEventListener('click', () => {
 });
 
 try { el.name.value = localStorage.getItem('sedir-name') ?? localStorage.getItem('ses-odasi-name') ?? ''; } catch {}
+try {
+  const saved = JSON.parse(localStorage.getItem('sedir-yayin') ?? '{}');
+  for (const name of ['height', 'fps']) {
+    const option = el.streamSettings.querySelector(`[name="${name}"][value="${Number(saved[name])}"]`);
+    if (option) option.checked = true;
+  }
+  el.sendSound.checked = saved.sound !== false;
+} catch {}
 lobby();
