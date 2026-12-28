@@ -146,6 +146,38 @@ try {
   await host.keyboard.press('Escape');
   await guest.locator('#live-quality', { hasText: 'fps' }).waitFor();
 
+  // Yayını kendinde kapatana görüntü ve ses hiç gönderilmez; açınca geri gelir.
+  const sent = kind => host.evaluate(kind => {
+    const [, picture, file, sound] = [...session.peers.values()][0].pc.getTransceivers();
+    return (kind === 'screen' ? [picture, sound] : [file]).every(({ sender }) => sender.track);
+  }, kind);
+  const waitSent = async (kind, value) => {
+    for (let i = 0; i < 50 && await sent(kind) !== value; i++) await new Promise(resolve => setTimeout(resolve, 100));
+    assert.equal(await sent(kind), value);
+  };
+  await guest.locator('#hide-screen').click();
+  await guest.getByText('Ada yayında. Yayın sende kapalı.').waitFor();
+  await waitSent('screen', false);
+  await host.getByText('0 izleyici').waitFor({ state: 'attached' });
+  assert.equal(await guest.locator('#screen-panel').isVisible(), false);
+  assert.equal(await host.locator('#live-badge').isVisible(), true);
+  await guest.locator('#reopen').click();
+  await waitSent('screen', true);
+  await guest.locator('#live-badge').waitFor();
+  await guest.waitForFunction(() => {
+    const before = window.lastFrame;
+    window.lastFrame = el.screenView.currentTime;
+    return before > 0 && window.lastFrame > before;
+  }, null, { polling: 300 });
+  // Kapalıyken biten yayının yenisi açık başlar.
+  await guest.locator('#hide-screen').click();
+  await waitSent('screen', false);
+  await host.locator('#screen').click();
+  await guest.locator('#screen-empty').waitFor();
+  await host.locator('#screen').click();
+  await guest.locator('#live-badge').waitFor();
+  await waitSent('screen', true);
+
   await guest.locator('#expand-screen').click();
   await guest.waitForFunction(() => document.fullscreenElement?.id === 'stage');
   // Ayarlar tam ekranda da açılır.
@@ -195,6 +227,17 @@ try {
   await new Promise(resolve => setTimeout(resolve, 1700));
   await frames[0].evaluate('state = 2');
   await frames[1].waitForFunction('state === 2');
+  // Videoyu kendinde kapatmak odayı etkilemez; yeniden açınca odanın konumuna gelir.
+  await host.locator('#video-play').click();
+  await frames[1].waitForFunction('state === 1');
+  await host.locator('#hide-video').click();
+  await host.getByText('Video odada açık, sende kapalı.').waitFor();
+  assert.equal(await host.locator('#video-frame iframe').count(), 0);
+  await new Promise(resolve => setTimeout(resolve, 600));
+  assert.equal(await frames[1].evaluate('state'), 1);
+  await host.locator('#reopen').click();
+  frames[0] = await (await host.locator('#video-frame iframe').elementHandle()).contentFrame();
+  await frames[0].waitForFunction('state === 1 && time > 60');
   // Biten video sıradakini bir kez başlatır.
   await guest.locator('#chat-text').fill('https://www.youtube.com/watch?v=Second12345');
   await guest.locator('#chat-text').press('Enter');
@@ -239,11 +282,18 @@ try {
     }
   });
   assert.equal(audible, true, 'The remote music track contains audible samples');
+  await guest.locator('#hide-music').click();
+  await waitSent('music', false);
+  assert.equal(await guest.locator('#audio audio').nth(1).evaluate(audio => audio.muted), true);
+  assert.equal(await guest.locator('#audio audio').nth(0).evaluate(audio => audio.muted), false);
+  await guest.locator('#hide-music').click();
+  await waitSent('music', true);
+  assert.equal(await guest.locator('#audio audio').nth(1).evaluate(audio => audio.muted), false);
   await host.locator('#music-stop').click();
   await guest.getByText('Ada ses dosyası çalıyor.', { exact: true }).waitFor({ state: 'hidden' });
   await guest.setViewportSize({ width: 390, height: 844 });
   assert.equal(await guest.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-  console.log('PASS: volume, live stage, stream quality settings, stereo stream sound, fullscreen and its fallback, chat, synchronized video and queue, remote music samples, and mobile layout.');
+  console.log('PASS: volume, live stage, stream quality settings, stereo stream sound, hiding a stream, video or file for yourself, fullscreen and its fallback, chat, synchronized video and queue, remote music samples, and mobile layout.');
 } finally {
   await browser?.close();
   server.kill();

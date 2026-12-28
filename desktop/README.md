@@ -36,6 +36,8 @@ indirme sayfası açılır. Güncellemeler bu deponun son GitHub sürümünden g
 - **Sıradakiler** bölümüne YouTube bağlantısı yapıştır. Video herkeste aynı anda
   çalar; oynatma, duraklatma ve konum ortaktır, ses seviyesi kişiseldir. Oynatma
   listeleri desteklenmez, sahibi gömmeyi kapatmış videolar yalnızca YouTube'da açılır.
+- **Bende kapat** yayını, videoyu ya da ses dosyasını yalnızca sende kapatır; odadakiler
+  devam eder. Aynı yerden yeniden açılır. Yeni bir yayın ya da dosya açık başlar.
 - **Laf** yazılı sohbettir. Son 200 mesaj odada kalır, oda kapanınca silinir.
 - **Minderler**'de kişinin altındaki kaydırıcı sadece senin duyduğun seviyeyi değiştirir.
 - **Ses dosyası çal** bölümünde paylaşma hakkın bulunan bir dosya seçip **Çal**

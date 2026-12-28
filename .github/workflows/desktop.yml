@@ -116,6 +116,7 @@ jobs:
           cat > release-notes.md <<'NOTES'
           ## v2.2.0
 
+          - **Bende kapat**: istemeyen, ekran yayınını, YouTube videosunu veya çalan ses dosyasını yalnızca kendisinde kapatıp yeniden açabilir.
           - Windows uygulaması artık kendini günceller: yeni sürüm arkada iner, **Güncelle ve yeniden başlat** ile veya uygulama kapanınca kurulur.
           - Mac uygulaması yeni sürüm çıkınca haber verir ve indirme sayfasını açar.
           - Bu sürümü son kez elle kurman gerekir; sonrakiler kendiliğinden gelir.

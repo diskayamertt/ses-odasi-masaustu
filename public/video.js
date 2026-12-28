@@ -26,6 +26,7 @@ function createVideoRoom({ el, send, isDeaf, onChange }) {
   let receivedAt = 0;
   let player = null;
   let dragging = false;
+  let hidden = false;
 
   const elapsed = since => (performance.now() - since) / 1000;
   const roomTime = () => watch.playing ? watch.position + elapsed(receivedAt) : watch.position;
@@ -68,6 +69,14 @@ function createVideoRoom({ el, send, isDeaf, onChange }) {
       frame.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), youtubeOrigin);
     }, 250);
     el.videoFrame.replaceChildren(frame);
+  }
+
+  function setHidden(value) {
+    hidden = value;
+    if (hidden) destroy();
+    else if (watch.current) load(watch.current);
+    render();
+    onChange();
   }
 
   function follow() {
@@ -207,14 +216,19 @@ function createVideoRoom({ el, send, isDeaf, onChange }) {
 
   return {
     applyVolume,
+    setHidden,
     get current() { return watch.current; },
+    get hidden() { return hidden; },
     update(next) {
       const changed = next.version !== watch.version;
       const previousKey = watch.current?.key;
       watch = next;
       receivedAt = performance.now();
       if (changed) {
-        if (!watch.current) destroy();
+        if (!watch.current) {
+          destroy();
+          hidden = false;
+        } else if (hidden) destroy();
         else if (watch.current.key !== previousKey || !player) load(watch.current);
         else follow();
       }
@@ -224,6 +238,7 @@ function createVideoRoom({ el, send, isDeaf, onChange }) {
     },
     reset() {
       destroy();
+      hidden = false;
       watch = { current: null, playing: false, position: 0, version: -1, queue: [] };
       render();
     },

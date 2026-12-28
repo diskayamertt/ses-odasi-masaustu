@@ -74,8 +74,8 @@ function snapshot(member, chatCursor) {
   const { room } = member;
   return {
     now: Date.now(),
-    people: [...room.members.values()].map(({ id, name, seat, muted, screen, screenSince, music }) =>
-      ({ id, name, seat, muted, screen, screenSince, music })),
+    people: [...room.members.values()].map(({ id, name, seat, muted, screen, screenSince, music, hide }) =>
+      ({ id, name, seat, muted, screen, screenSince, music, hide })),
     watch: watchState(room),
     messages: room.messages.filter(message => message.id > chatCursor),
     revision: room.revision,
@@ -134,7 +134,7 @@ function join(req, body) {
   while (taken.has(seat)) seat += 1;
   const member = {
     room, name, seat, id: randomBytes(8).toString('hex'), token: randomBytes(24).toString('base64url'),
-    muted: body.muted === true, screen: false, screenSince: 0, music: false, seen: Date.now(), signals: [], sequence: 0, recent: {}, poll: null, turn: null,
+    muted: body.muted === true, screen: false, screenSince: 0, music: false, hide: { screen: false, music: false }, seen: Date.now(), signals: [], sequence: 0, recent: {}, poll: null, turn: null,
   };
   room.members.set(member.id, member);
   sessions.set(member.token, member);
@@ -331,7 +331,17 @@ const server = createServer(async (req, res) => {
         throw error(409, body.kind === 'screen' ? 'Şu anda başka biri ekranını paylaşıyor.' : 'Şu anda başka biri müzik paylaşıyor.');
       }
       if (body.kind === 'screen' && body.active && !member.screen) member.screenSince = Date.now();
+      // Yeni yayın ya da dosya herkese açık başlar; önceki "bende kapat" seçimi sürmez.
+      if (body.active && !member[body.kind]) {
+        for (const person of member.room.members.values()) person.hide = { ...person.hide, [body.kind]: false };
+      }
       member[body.kind] = body.active;
+      notify(member.room);
+    }
+    else if (path === '/api/hide') {
+      if (!['screen', 'music'].includes(body.kind) || typeof body.hidden !== 'boolean') throw error(400, 'Geçersiz izleme durumu.');
+      throttle(member, 'hide', 20, 10_000, 'Çok hızlı. Biraz bekle.');
+      member.hide = { ...member.hide, [body.kind]: body.hidden };
       notify(member.room);
     }
     else if (path === '/api/mute') {

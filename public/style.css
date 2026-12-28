@@ -145,7 +145,8 @@ input[type="range"] { min-width: 0; height: 24px; margin: 0; accent-color: var(-
   .yayin-serit { padding: 4px 12px; gap: 8px; }
   .yayin-serit .yayin-ses input { width: 64px; }
 }
-@container (max-width: 480px) { #live-quality { display: none; } }
+/* Ayarlar dar ekranda alttaki kumandadan açılır. */
+@container (max-width: 480px) { #live-quality, #open-settings { display: none; } }
 @container (max-width: 380px) {
   #live-time { display: none; }
   .yayin-serit strong { margin-right: auto; }
@@ -200,6 +201,7 @@ input[type="range"] { min-width: 0; height: 24px; margin: 0; accent-color: var(-
 #queue span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #queue button { background: transparent; color: var(--soluk); }
 summary { display: list-item; padding: 8px 0; cursor: pointer; color: var(--soluk); }
+.dosya-durum { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .dosya { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-bottom: 8px; }
 .dosya input[type="file"] { flex: 1 1 200px; min-width: 0; }
 .dosya label { display: flex; align-items: center; gap: 8px; color: var(--soluk); }

@@ -25,6 +25,7 @@
     <symbol id="i-full" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></symbol>
     <symbol id="i-volume" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9zM16.500 9a4 4 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/></symbol>
     <symbol id="i-volume-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9zM17 10l4 4M21 10l-4 4"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 5.300A9 9 0 0 1 12 5c5 0 8.500 4.500 9.500 7a13 13 0 0 1-2.600 3.700M6.500 6.700A13 13 0 0 0 2.500 12c1 2.500 4.500 7 9.500 7a9 9 0 0 0 4.800-1.400M10 10a3 3 0 0 0 4 4M4 4l16 16"/></symbol>
     <symbol id="i-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></symbol>
     <symbol id="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15M13 6l6 6-6 6"/></symbol>
   </svg>
@@ -80,6 +81,10 @@
           <p>Perde boş. Ekranını yayınla ya da bir video aç.</p>
           <div><button id="empty-screen" type="button"><svg class="ikon" aria-hidden="true"><use href="#i-screen"/></svg><span>Yayın başlat</span></button><button id="empty-video" type="button"><svg class="ikon" aria-hidden="true"><use href="#i-play"/></svg><span>Video aç</span></button></div>
         </div>
+        <div id="stage-closed" class="perde-bos" hidden>
+          <p id="closed-text"></p>
+          <div><button id="reopen" type="button"><svg class="ikon" aria-hidden="true"><use href="#i-play"/></svg><span></span></button></div>
+        </div>
         <div id="screen-panel" class="yayin" hidden>
           <video id="screen-view" autoplay playsinline muted disablepictureinpicture></video>
           <p id="screen-waiting" class="perde-bekle" role="status">Yayın bağlanıyor…</p>
@@ -93,6 +98,7 @@
               <button id="stream-mute" type="button" title="Yayın sesini kapat" aria-label="Yayın sesini kapat"><svg class="ikon" aria-hidden="true"><use href="#i-volume"/></svg><span></span></button>
               <input id="stream-volume" type="range" min="0" max="100" value="100" title="Yalnızca sende değişir" aria-label="Yayın sesi, yalnızca sende">
             </div>
+            <button id="hide-screen" type="button" title="Yayını bende kapat" aria-label="Yayını bende kapat"><svg class="ikon" aria-hidden="true"><use href="#i-eye-off"/></svg><span>Bende kapat</span></button>
             <button id="end-screen" type="button" hidden>Yayını bitir</button>
             <button id="open-settings" type="button" popovertarget="stream-settings" title="Yayın ayarları" aria-label="Yayın ayarları"><svg class="ikon" aria-hidden="true"><use href="#i-settings"/></svg></button>
             <button id="expand-screen" type="button"><svg class="ikon" aria-hidden="true"><use href="#i-full"/></svg><span>Tam ekran</span></button>
@@ -114,7 +120,8 @@
               <span id="video-length" class="sayi">0:00</span>
               <label class="video-ses" title="Yalnızca sende değişir"><svg class="ikon" aria-hidden="true"><use href="#i-volume"/></svg><input id="video-volume" type="range" min="0" max="100" value="60" aria-label="Video sesi, yalnızca sende"></label>
               <button id="expand-video" type="button" title="Tam ekran" aria-label="Tam ekran"><svg class="ikon" aria-hidden="true"><use href="#i-full"/></svg></button>
-              <button id="video-stop" type="button" title="Videoyu kapat" aria-label="Videoyu herkes için kapat"><svg class="ikon" aria-hidden="true"><use href="#i-close"/></svg></button>
+              <button id="hide-video" type="button" title="Videoyu yalnızca bende kapat" aria-label="Videoyu yalnızca bende kapat"><svg class="ikon" aria-hidden="true"><use href="#i-eye-off"/></svg></button>
+              <button id="video-stop" type="button" title="Videoyu herkes için kapat" aria-label="Videoyu herkes için kapat"><svg class="ikon" aria-hidden="true"><use href="#i-close"/></svg></button>
             </div>
           </div>
         </div>
@@ -138,7 +145,7 @@
             <label>Dosya sesi <input id="music-volume" type="range" min="0" max="100" value="65"></label>
           </div>
         </details>
-        <p id="music-status" class="soluk" role="status"></p>
+        <div class="dosya-durum"><p id="music-status" class="soluk" role="status"></p><button id="hide-music" type="button" hidden></button></div>
       </section>
     </main>
 

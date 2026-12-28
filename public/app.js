@@ -296,6 +296,39 @@ function startPlayback(state, audio) {
   });
 }
 
+// Yayını ya da dosyayı kendinde kapatan kişiye o bölüm hiç gönderilmez.
+function hides(state, id, kind) {
+  return Boolean(state.people.find(person => person.id === id)?.hide[kind]);
+}
+
+function applyMutes(state) {
+  for (const peer of state.peers.values()) {
+    peer.audio.muted = state.deaf;
+    peer.music.muted = state.deaf || state.hidden.music;
+    peer.screenAudio.muted = state.deaf || state.hidden.screen;
+  }
+}
+
+async function setHidden(state, kind, hidden) {
+  if (state.hideBusy) return;
+  state.hideBusy = true;
+  const show = value => {
+    state.hidden = { ...state.hidden, [kind]: value };
+    if (kind === 'screen' && value && video.current && !video.hidden) state.view = 'video';
+    refreshMedia(state);
+  };
+  show(hidden);
+  try {
+    await call(state, 'hide', { kind, hidden });
+  } catch (error) {
+    if (!isActive(state)) return;
+    show(!hidden);
+    el.roomNote.textContent = error.message;
+  } finally {
+    state.hideBusy = false;
+  }
+}
+
 async function syncOutgoingTracks(state, peer) {
   const [voice, video, music, screenAudio] = peer.pc.getTransceivers();
   if (!screenAudio || peer.pc.signalingState === 'closed') return;
@@ -308,9 +341,9 @@ async function syncOutgoingTracks(state, peer) {
   }
   await Promise.all([
     voice.sender.replaceTrack(state.stream?.getAudioTracks()[0] ?? null),
-    video.sender.replaceTrack(state.screenStream?.getVideoTracks()[0] ?? null),
-    music.sender.replaceTrack(state.musicSource?.track ?? null),
-    screenAudio.sender.replaceTrack(state.screenStream?.getAudioTracks()[0] ?? null),
+    video.sender.replaceTrack(hides(state, peer.id, 'screen') ? null : state.screenStream?.getVideoTracks()[0] ?? null),
+    music.sender.replaceTrack(hides(state, peer.id, 'music') ? null : state.musicSource?.track ?? null),
+    screenAudio.sender.replaceTrack(hides(state, peer.id, 'screen') ? null : state.screenStream?.getAudioTracks()[0] ?? null),
   ]);
 }
 
@@ -437,7 +470,7 @@ function keepSmooth(state, peer, reports) {
 async function readStats(state) {
   const sharing = Boolean(state.screenStream);
   const owner = state.people.find(person => person.screen);
-  const peers = sharing ? [...state.peers.values()] : [state.peers.get(owner?.id)].filter(Boolean);
+  const peers = sharing ? [...state.peers.values()].filter(peer => !hides(state, peer.id, 'screen')) : [state.peers.get(owner?.id)].filter(Boolean);
   let worst;
   for (const peer of peers) {
     const reports = await peer.pc.getStats().catch(() => new Map());
@@ -508,11 +541,16 @@ async function syncRoom(state) {
         for (const id of ids) {
           if (!state.peers.has(id)) addPeer(state, id);
         }
+        const hideKey = people => people.map(({ id, hide }) => id + hide.screen + hide.music).join();
+        const hideChanged = hideKey(state.people) !== hideKey(result.people);
         state.people = result.people;
+        const self = state.people.find(person => person.id === state.id);
+        if (self && !state.hideBusy) state.hidden = self.hide;
         state.capacity = result.capacity;
         renderPeople(state, result.people);
         video.update(result.watch);
         refreshMedia(state);
+        if (hideChanged && (state.screenStream || state.musicSource)) void syncAllTracks(state);
         revision = result.revision;
       }
       for (const message of result.signals) {
@@ -578,7 +616,7 @@ async function enter(withMic) {
     const state = {
       ...access, context, stream, muted: !stream, deaf: false, offline: false,
       rows: new Map(), peers: new Map(), volumes: new Map(), people: [], capacity: 6, abort: new AbortController(), iceServers: stun,
-      view: null, sources: [], fresh: new Set(), clockOffset: 0,
+      hidden: { screen: false, music: false }, hideBusy: false, view: null, sources: [], fresh: new Set(), clockOffset: 0,
     };
     session = state;
     state.localMeter = audioMeter(state, stream);
@@ -679,17 +717,23 @@ function renderStage(state) {
   // Yeni kaynak görüntüyü zorla değiştirmez, yalnızca sekmesinde belirir.
   if (!sources.includes(state.view) && !(state.view && !sources.length)) state.view = sources[0] ?? null;
   const view = sources.length ? state.view : null;
+  const closed = { screen: state.hidden.screen && !state.screenStream, video: video.hidden };
   state.fresh.delete(view);
   el.stageTabs.hidden = sources.length < 2;
   const names = { screen: 'Yayın, ' + (state.screenStream ? 'sen' : screenOwner?.name ?? ''), video: 'Video' };
   for (const [source, tab] of [['screen', el.tabScreen], ['video', el.tabVideo]]) {
-    tab.textContent = names[source] + (state.fresh.has(source) ? ' (yeni)' : '');
+    tab.textContent = names[source] + (closed[source] ? ' (kapalı)' : state.fresh.has(source) ? ' (yeni)' : '');
     tab.setAttribute('aria-pressed', String(view === source));
   }
-  el.screenPanel.hidden = view !== 'screen';
-  el.videoPanel.hidden = view !== 'video';
+  el.screenPanel.hidden = view !== 'screen' || closed.screen;
+  el.videoPanel.hidden = view !== 'video' || closed.video;
+  el.stageClosed.hidden = !closed[view];
+  if (closed[view]) {
+    el.closedText.textContent = view === 'screen' ? screenOwner.name + ' yayında. Yayın sende kapalı.' : 'Video odada açık, sende kapalı.';
+    el.reopen.querySelector('span').textContent = view === 'screen' ? 'Yayını izle' : 'Videoyu aç';
+  }
   el.screenEmpty.hidden = Boolean(view);
-  if (!view) leaveFullscreen();
+  if (!view || closed[view]) leaveFullscreen();
 }
 
 function showView(view) {
@@ -703,14 +747,15 @@ function updateLive(state) {
   if (!owner) return;
   const seconds = (Date.now() + state.clockOffset - owner.screenSince) / 1000;
   el.liveTime.textContent = clockText(seconds);
-  el.liveViewers.textContent = Math.max(0, state.people.length - 1) + ' kişiye açık';
+  el.liveViewers.textContent = state.people.filter(person => person !== owner && !person.hide.screen).length + ' izleyici';
 }
 
 function refreshMedia(state) {
   if (!isActive(state)) return;
   const screenOwner = state.people.find(person => person.screen);
+  applyMutes(state);
   const stream = state.screenStream ??
-    (screenOwner && state.peers.get(screenOwner.id)?.screenStream) ?? null;
+    (screenOwner && !state.hidden.screen && state.peers.get(screenOwner.id)?.screenStream || null);
   if (el.screenView.srcObject !== stream) {
     setStageLive(false);
     el.screenView.srcObject = stream;
@@ -720,7 +765,7 @@ function refreshMedia(state) {
   const sharing = Boolean(state.screenStream);
   el.screenTitle.textContent = sharing ? 'Sen yayındasın' : screenOwner ? screenOwner.name + ' yayında' : '';
   el.endScreen.hidden = !sharing;
-  el.streamSound.hidden = sharing;
+  el.streamSound.hidden = el.hideScreen.hidden = sharing;
   const silent = sharing && !state.screenStream.getAudioTracks().length;
   el.sendSound.disabled = silent;
   el.soundNote.hidden = !silent;
@@ -735,7 +780,9 @@ function refreshMedia(state) {
 
   const musicOwner = state.people.find(person => person.music);
   el.musicStatus.textContent = state.musicSource ? 'Dosyan odaya çalıyor.' :
-    musicOwner ? musicOwner.name + ' ses dosyası çalıyor.' : '';
+    musicOwner ? musicOwner.name + ' ses dosyası çalıyor.' + (state.hidden.music ? ' Sende kapalı.' : '') : '';
+  el.hideMusic.hidden = !musicOwner || musicOwner.id === state.id;
+  el.hideMusic.textContent = state.hidden.music ? 'Bende aç' : 'Bende kapat';
   el.musicStart.disabled = Boolean(state.musicBusy || state.musicSource ||
     (musicOwner && musicOwner.id !== state.id) || !state.context || !el.musicFile.files.length);
   el.musicStop.disabled = !state.musicSource || Boolean(state.musicBusy);
@@ -938,6 +985,18 @@ el.paneChat.addEventListener('click', () => showPane('chat'));
 el.paneQueue.addEventListener('click', () => showPane('queue'));
 el.tabScreen.addEventListener('click', () => showView('screen'));
 el.tabVideo.addEventListener('click', () => showView('video'));
+el.hideScreen.addEventListener('click', () => { if (session) void setHidden(session, 'screen', true); });
+el.hideMusic.addEventListener('click', () => { if (session) void setHidden(session, 'music', !session.hidden.music); });
+el.hideVideo.addEventListener('click', () => {
+  if (!session) return;
+  if (session.sources.includes('screen') && !session.hidden.screen) session.view = 'screen';
+  video.setHidden(true);
+});
+el.reopen.addEventListener('click', () => {
+  if (!session) return;
+  if (session.view === 'screen') void setHidden(session, 'screen', false);
+  else video.setHidden(false);
+});
 el.emptyVideo.addEventListener('click', () => {
   showPane('queue');
   el.youtubeUrl.focus();
@@ -959,7 +1018,7 @@ for (const name of ['pointermove', 'pointerdown', 'focusin']) el.stage.addEventL
 document.addEventListener('keydown', event => {
   if (!session || event.ctrlKey || event.metaKey || event.altKey) return;
   if (event.key === 'Escape' && el.stage.classList.contains('dolu')) leaveFullscreen();
-  if (event.key.toLowerCase() === 'f' && !event.repeat && !el.screenEmpty.checkVisibility() &&
+  if (event.key.toLowerCase() === 'f' && !event.repeat && (!el.screenPanel.hidden || !el.videoPanel.hidden) &&
       !event.target.closest('input, textarea')) void toggleFullscreen();
 });
 setInterval(() => {
@@ -1041,9 +1100,9 @@ el.sound.addEventListener('click', () => {
   if (!state) return;
   state.deaf = !state.deaf;
   void state.context?.resume().catch(() => {});
+  applyMutes(state);
   for (const peer of state.peers.values()) {
     for (const audio of [peer.audio, peer.music, peer.screenAudio]) {
-      audio.muted = state.deaf;
       if (!state.deaf && audio.srcObject) startPlayback(state, audio);
     }
   }
