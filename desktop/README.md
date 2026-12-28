@@ -15,6 +15,13 @@ oluşur. Cloudflare yeni adresi bazen dakikalar sonra yayınlar; Sedir bu sırad
 açık tutup bekler ve adres hazır olunca odayı açar. Sunucuyu durdurup yeniden
 başlatmak beklemeyi baştan başlatır.
 
+## Güncelleme
+
+Sedir açılınca ve sonra dört saatte bir yeni sürüme bakar. Windows'ta yeni sürüm
+kendiliğinden iner; ana ekrandaki **Güncelle ve yeniden başlat** ile hemen, basmazsan
+uygulamayı kapatınca kurulur. Mac paketi imzasız olduğundan yalnızca haber verilir ve
+indirme sayfası açılır. Güncellemeler bu deponun son GitHub sürümünden gelir.
+
 ## Oda kontrolleri
 
 - **Yayın başlat** düğmesiyle ekranını ya da bir pencereyi göster. Bir seferde

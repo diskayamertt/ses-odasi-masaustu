@@ -12,6 +12,19 @@ window.rooms.onStatus(({ message, busy, active }) => {
   start.disabled = busy || active;
   stop.disabled = !busy && !active;
 });
+window.rooms.onUpdate(({ version, message, action }) => {
+  byId('version').textContent = 'Sürüm ' + version;
+  byId('update').hidden = !message;
+  byId('update-text').textContent = message;
+  byId('update-run').hidden = !action;
+  byId('update-run').textContent = action;
+  byId('update-run').disabled = false;
+});
+byId('update-run').addEventListener('click', async () => {
+  byId('update-run').disabled = true;
+  try { await window.rooms.update(); } catch { byId('update-text').textContent = 'Güncelleme başlatılamadı. Uygulamayı kapatıp yeniden aç.'; }
+  byId('update-run').disabled = false;
+});
 start.addEventListener('click', () => window.rooms.start().catch(error => {
   byId('status').textContent = error.message;
 }));

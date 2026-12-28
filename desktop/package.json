@@ -1,6 +1,6 @@
 {
   "name": "sedir-desktop",
-  "version": "2.1.1",
+  "version": "2.2.0",
   "description": "Bilgisayarından sesli oda barındıran masaüstü istemcisi",
   "author": "Sedir",
   "private": true,
@@ -9,6 +9,9 @@
     "check": "node --check main.cjs && node --check preload.cjs && node --check launcher.js",
     "start": "node prepare.mjs && electron .",
     "dist": "node prepare.mjs && electron-builder --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
   },
   "devDependencies": {
     "electron": "45.8.2",
@@ -50,6 +53,11 @@
         "from": "tools",
         "to": "tools"
       }
-    ]
+    ],
+    "publish": {
+      "provider": "github",
+      "owner": "diskayamertt",
+      "repo": "ses-odasi-masaustu"
+    }
   }
 }

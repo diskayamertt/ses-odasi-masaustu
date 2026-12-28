@@ -13,6 +13,9 @@ const { setTimeout: delay } = require('node:timers/promises');
 const tunnelDomain = /^[a-z0-9-]+\.trycloudflare\.com$/i;
 const launcherFile = join(__dirname, 'launcher.html');
 const windows = new Map();
+const releases = 'https://github.com/diskayamertt/ses-odasi-masaustu/releases/latest';
+const updateInterval = 4 * 60 * 60 * 1000;
+const update = { message: '', action: '', run: null };
 const addressTimeout = 30 * 60;
 const simplePermissions = ['clipboard-sanitized-write', 'display-capture', 'fullscreen'];
 let launcher;
@@ -259,11 +262,64 @@ async function startHost() {
   }
 }
 
+function showUpdate(changes = {}) {
+  Object.assign(update, changes);
+  if (launcher && !launcher.webContents.isDestroyed()) {
+    launcher.webContents.send('update:status', { version: app.getVersion(), message: update.message, action: update.action });
+  }
+}
+
+// Windows'ta yeni sürüm arkada iner; düğmeyle hemen, yoksa uygulama kapanınca kurulur.
+function watchWindowsUpdates() {
+  const { autoUpdater } = require('electron-updater');
+  autoUpdater.on('download-progress', ({ percent }) => {
+    showUpdate({ message: 'Yeni sürüm indiriliyor, %' + Math.round(percent), action: '', run: null });
+  });
+  autoUpdater.on('update-downloaded', ({ version }) => showUpdate({
+    message: 'Sedir ' + version + ' hazır.', action: 'Güncelle ve yeniden başlat',
+    run: async () => {
+      if (windows.size) {
+        const { response } = await dialog.showMessageBox(launcher, {
+          type: 'question', title: 'Güncelle', message: 'Güncelleme açık odandan çıkarır.',
+          detail: 'Odayı sen açtıysan oda herkes için kapanır. Şimdi güncellemezsen yeni sürüm uygulamayı kapatınca kurulur.',
+          buttons: ['Şimdi güncelle', 'Sonra'], defaultId: 1, cancelId: 1, noLink: true,
+        });
+        if (response !== 0) return;
+      }
+      await stopHost();
+      autoUpdater.quitAndInstall(true, true);
+    },
+  }));
+  // Bağlantı yoksa sessizce geçilir; sonraki denetimde yeniden denenir.
+  autoUpdater.on('error', () => showUpdate({ message: '', action: '', run: null }));
+  return () => {
+    if (!update.run) autoUpdater.checkForUpdates().catch(() => {});
+  };
+}
+
+// macOS imzasız uygulamanın kendini güncellemesine izin vermez; indirme sayfası açılır.
+async function checkMacUpdate() {
+  try {
+    const response = await net.fetch('https://api.github.com/repos/diskayamertt/ses-odasi-masaustu/releases/latest');
+    const latest = (await response.json()).tag_name?.match(/^v(\d+\.\d+\.\d+)$/)?.[1];
+    if (!latest || latest.localeCompare(app.getVersion(), 'en', { numeric: true }) <= 0) return;
+    showUpdate({ message: 'Sedir ' + latest + ' çıktı.', action: 'İndirme sayfasını aç', run: () => shell.openExternal(releases) });
+  } catch {}
+}
+
+function startUpdates() {
+  if (!app.isPackaged) return;
+  const check = process.platform === 'win32' ? watchWindowsUpdates() : checkMacUpdate;
+  void check();
+  setInterval(check, updateInterval);
+}
+
 function showLauncher() {
   if (launcher && !launcher.isDestroyed()) return launcher.focus();
   launcher = makeWindow({ width: 610, height: 530, minWidth: 425, minHeight: 475 }, join(__dirname, 'preload.cjs'));
   launcher.webContents.on('will-navigate', event => event.preventDefault());
   launcher.on('closed', () => { launcher = null; void stopHost(); });
+  launcher.webContents.on('did-finish-load', () => showUpdate());
   void launcher.loadFile(launcherFile);
 }
 
@@ -298,7 +354,9 @@ app.whenReady().then(() => {
     try { await openVoice(url); }
     catch { throw new Error('Odaya ulaşılamadı. Odayı açan kişinin uygulaması açık olmalı.'); }
   }));
+  ipcMain.handle('update:run', launcherOnly(() => update.run?.()));
   showLauncher();
+  startUpdates();
   app.on('activate', showLauncher);
 }).catch(() => dialog.showErrorBox('Sedir', 'Uygulama başlatılamadı.'));
 

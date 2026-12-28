@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: v2.1.1 sürümünü yayınla
+        description: v2.2.0 sürümünü yayınla
         type: boolean
         default: false
 permissions:
@@ -86,6 +86,8 @@ jobs:
           path: |
             desktop/dist/*.dmg
             desktop/dist/*.exe
+            desktop/dist/*.exe.blockmap
+            desktop/dist/latest.yml
           if-no-files-found: error
           retention-days: 21
   publish:
@@ -107,19 +109,19 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          win=dist/Sedir-2.1.1-win-x64.exe
-          arm=dist/Sedir-2.1.1-mac-arm64.dmg
-          intel=dist/Sedir-2.1.1-mac-x64.dmg
-          for asset in "$win" "$arm" "$intel"; do test -s "$asset"; done
+          win=dist/Sedir-2.2.0-win-x64.exe
+          arm=dist/Sedir-2.2.0-mac-arm64.dmg
+          intel=dist/Sedir-2.2.0-mac-x64.dmg
+          for asset in "$win" "$win.blockmap" dist/latest.yml "$arm" "$intel"; do test -s "$asset"; done
           cat > release-notes.md <<'NOTES'
-          ## v2.1.1
+          ## v2.2.0
 
-          - "Dış bağlantı hazır olmadı" hatası düzeltildi. Cloudflare davet adresini geç yayınladığında Sedir artık vazgeçmiyor; tüneli açık tutup bekliyor ve oda hazır olunca kendiliğinden açılıyor.
-          - Cloudflare yoğunken bekleme birkaç dakika sürebilir. Geçen süre ana ekranda görünür.
-          - 2.1.0 ile aynı odada kullanılabilir. 2.0.0 kullananlar güncellemeli.
+          - Windows uygulaması artık kendini günceller: yeni sürüm arkada iner, **Güncelle ve yeniden başlat** ile veya uygulama kapanınca kurulur.
+          - Mac uygulaması yeni sürüm çıkınca haber verir ve indirme sayfasını açar.
+          - Bu sürümü son kez elle kurman gerekir; sonrakiler kendiliğinden gelir.
 
           Windows x64, Apple Silicon ve Intel Mac paketleri mevcut. Paketler yayıncı sertifikasıyla imzalanmadığından işletim sistemi ilk açılışta uyarı gösterebilir.
           NOTES
-          gh release create v2.1.1 "$win#Windows x64" "$arm#macOS Apple Silicon" "$intel#macOS Intel" --target "$GITHUB_SHA" --title 'Sedir v2.1.1' --notes-file release-notes.md --draft
-          test "$(gh release view v2.1.1 --json assets --jq '.assets | length')" -eq 3
-          gh release edit v2.1.1 --draft=false --latest
+          gh release create v2.2.0 "$win#Windows x64" "$arm#macOS Apple Silicon" "$intel#macOS Intel" "$win.blockmap" dist/latest.yml --target "$GITHUB_SHA" --title 'Sedir v2.2.0' --notes-file release-notes.md --draft
+          test "$(gh release view v2.2.0 --json assets --jq '.assets | length')" -eq 5
+          gh release edit v2.2.0 --draft=false --latest
