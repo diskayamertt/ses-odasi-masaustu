@@ -11,7 +11,9 @@ Kendi bilgisayarında oda açar. Bir VPS ya da Render servisi gerektirmez.
 
 Sunucu ve ücretsiz Cloudflare Quick Tunnel, oda açan bilgisayarda çalışır.
 Odanın host penceresi kapanınca tünel de kapanır. Yeniden başlatınca yeni bağlantı
-oluşur.
+oluşur. Cloudflare yeni adresi bazen dakikalar sonra yayınlar; Sedir bu sırada tüneli
+açık tutup bekler ve adres hazır olunca odayı açar. Sunucuyu durdurup yeniden
+başlatmak beklemeyi baştan başlatır.
 
 ## Oda kontrolleri
 

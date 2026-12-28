@@ -13,6 +13,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 const tunnelDomain = /^[a-z0-9-]+\.trycloudflare\.com$/i;
 const launcherFile = join(__dirname, 'launcher.html');
 const windows = new Map();
+const addressTimeout = 30 * 60;
 const simplePermissions = ['clipboard-sanitized-write', 'display-capture', 'fullscreen'];
 let launcher;
 let host;
@@ -226,15 +227,23 @@ async function startHost() {
     const publicUrl = await waitForEvent(tunnel.stderr, 'data',
       () => logs.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com\b/i)?.[0], 35_000, ['end']);
     const health = new URL('/health', publicUrl);
-    for (let attempt = 0; ; attempt++) {
+    const started = Date.now();
+    // Cloudflare yeni adresi bazen dakikalar sonra yayınlar. Tüneli kapatıp yeniden
+    // denemek beklemeyi baştan başlatır; bu yüzden aynı tünel açık tutulur.
+    while (true) {
       checkHost(current);
       try {
         const signal = AbortSignal.any([current.abort.signal, AbortSignal.timeout(2500)]);
         const response = await net.fetch(health.href, { signal });
         if (response.ok && (await response.json()).ok === true) break;
       } catch {}
-      if (attempt >= 14) throw new Error('Dış bağlantı hazır olmadı. İnternet bağlantını kontrol edip yeniden başlat.');
-      await delay(800, undefined, { signal: current.abort.signal });
+      const seconds = Math.round((Date.now() - started) / 1000);
+      if (seconds >= addressTimeout) throw new Error('Cloudflare davet adresini 30 dakikada hazırlamadı. Biraz sonra yeniden başlat.');
+      if (seconds >= 15) {
+        const elapsed = seconds < 60 ? seconds + ' saniye' : Math.floor(seconds / 60) + ' dakika';
+        status('Cloudflare davet adresini hazırlıyor (' + elapsed + ' geçti). Bu bazen 15 dakikayı bulabilir. Pencereyi açık tut, oda hazır olunca kendiliğinden açılır.', true);
+      }
+      await delay(seconds < 15 ? 800 : 5000, undefined, { signal: current.abort.signal });
     }
     local.searchParams.set('yayin', publicUrl);
     checkHost(current);
