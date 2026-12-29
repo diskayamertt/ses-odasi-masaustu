@@ -1,0 +1,15 @@
+# Sabit adresli Sedir odası. README'deki "Kalıcı oda" bölümüne bak.
+services:
+  - type: web
+    name: sedir
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: node --version
+    startCommand: node server.mjs
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: '24'
+      - key: ROOM_SECRET
+        generateValue: true

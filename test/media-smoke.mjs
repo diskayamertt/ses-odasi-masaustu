@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { chromium } from 'playwright';
 
 const server = spawn(process.execPath, ['server.mjs'], {
-  env: { ...process.env, HOST: '127.0.0.1', PORT: '0' },
+  env: { ...process.env, HOST: '127.0.0.1', PORT: '0', ROOM_SECRET: 'test' },
   stdio: ['ignore', 'pipe', 'inherit'],
 });
 let browser;

@@ -1,9 +1,11 @@
 import { createServer } from 'node:http';
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 
 const limit = 6;
 const hostOnly = process.env.ROOM_HOST_ONLY === '1';
+// Varsa oda kodları bu anahtarla imzalanır; sunucu yeniden başlasa da eski davetler geçerli kalır.
+const roomSecret = process.env.ROOM_SECRET;
 const timeout = 45_000;
 const rooms = new Map();
 const sessions = new Map();
@@ -112,6 +114,29 @@ setInterval(() => {
   }
 }, 5_000).unref();
 
+function roomTag(seed) {
+  return createHmac('sha256', roomSecret).update(seed).digest().subarray(0, 6);
+}
+
+function newRoomId() {
+  if (!roomSecret) return randomBytes(12).toString('base64url');
+  const seed = randomBytes(6);
+  return Buffer.concat([seed, roomTag(seed)]).toString('base64url');
+}
+
+function isOwnRoom(id) {
+  if (!roomSecret || typeof id !== 'string' || !/^[\w-]{16}$/.test(id)) return false;
+  const bytes = Buffer.from(id, 'base64url');
+  return timingSafeEqual(bytes.subarray(6), roomTag(bytes.subarray(0, 6)));
+}
+
+function openRoom(id) {
+  const room = { id, revision: 0, members: new Map(), messages: [], messageId: 0, entryId: 0,
+    watch: { current: null, playing: false, position: 0, at: 0, version: 0, queue: [] } };
+  rooms.set(id, room);
+  return room;
+}
+
 function join(req, body) {
   const ip = process.env.RENDER ? req.headers['x-forwarded-for']?.split(',').pop()?.trim() : req.socket.remoteAddress;
   const entry = joins.get(ip) ?? { since: Date.now(), count: 0 };
@@ -121,11 +146,9 @@ function join(req, body) {
   if (!name || name.length > 24) throw error(400, '1–24 karakterlik bir ad yaz.');
   let room;
   if (body.room === null) {
-    room = { id: randomBytes(12).toString('base64url'), revision: 0, members: new Map(), messages: [], messageId: 0, entryId: 0,
-      watch: { current: null, playing: false, position: 0, at: 0, version: 0, queue: [] } };
-    rooms.set(room.id, room);
+    room = openRoom(newRoomId());
   } else {
-    room = rooms.get(body.room);
+    room = rooms.get(body.room) ?? (isOwnRoom(body.room) ? openRoom(body.room) : null);
     if (!room) throw error(404, 'Oda kapanmış veya davet bağlantısı geçersiz.');
     if (room.members.size >= limit) throw error(409, 'Bu oda dolu. En fazla ' + limit + ' kişi katılabilir.');
   }

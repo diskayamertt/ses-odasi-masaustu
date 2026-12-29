@@ -31,6 +31,35 @@ start.addEventListener('click', () => window.rooms.start().catch(error => {
 stop.addEventListener('click', () => window.rooms.stop().catch(error => {
   byId('status').textContent = error.message;
 }));
+function showSaved(list) {
+  byId('saved').hidden = !list.length;
+  byId('saved-list').replaceChildren(...list.map(href => {
+    const url = new URL(href);
+    const row = document.createElement('li');
+    const name = document.createElement('span');
+    // Aynı sunucuda birden çok oda olabilir; kodun başı onları ayırır.
+    name.textContent = url.hostname.replace('.onrender.com', '') + ' · ' + url.searchParams.get('oda').slice(0, 4);
+    const open = document.createElement('button');
+    open.className = 'primary';
+    open.textContent = 'Odaya gir';
+    open.addEventListener('click', async () => {
+      open.disabled = true;
+      byId('saved-status').textContent = 'Oda açılıyor…';
+      let message = '';
+      try { await window.rooms.join(href); }
+      catch (error) { message = error.message.replace(/^.*?Error: /, ''); }
+      byId('saved-status').textContent = message;
+      open.disabled = false;
+    });
+    const forget = document.createElement('button');
+    forget.textContent = 'Listeden çıkar';
+    forget.addEventListener('click', () => void window.rooms.forget(href));
+    row.append(name, open, forget);
+    return row;
+  }));
+}
+window.rooms.onSaved(showSaved);
+void window.rooms.saved().then(showSaved);
 byId('paste').addEventListener('click', async () => {
   try { link.value = await window.rooms.paste(); link.focus(); }
   catch { feedback.textContent = 'Pano okunamadı. Bağlantıyı kendin yapıştırabilirsin.'; }

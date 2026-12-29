@@ -4,13 +4,15 @@ const {
   app, BrowserWindow, Menu, clipboard, desktopCapturer, dialog, ipcMain, net, session, shell, systemPreferences, utilityProcess, webContents,
 } = require('electron');
 const { spawn } = require('node:child_process');
-const { mkdtemp, rm, writeFile } = require('node:fs/promises');
+const { mkdtemp, readFile, rm, writeFile } = require('node:fs/promises');
 const { join } = require('node:path');
 const { tmpdir } = require('node:os');
 const { pathToFileURL } = require('node:url');
 const { setTimeout: delay } = require('node:timers/promises');
 
 const tunnelDomain = /^[a-z0-9-]+\.trycloudflare\.com$/i;
+// Buradaki odaların adresi değişmez; uygulama onları hatırlar.
+const fixedDomain = /^[a-z0-9-]+\.onrender\.com$/i;
 const launcherFile = join(__dirname, 'launcher.html');
 const windows = new Map();
 const releases = 'https://github.com/diskayamertt/ses-odasi-masaustu/releases/latest';
@@ -26,8 +28,12 @@ function invite(value) {
   try {
     const url = new URL(value.trim());
     const id = url.searchParams.get('oda');
-    if (url.protocol !== 'https:' || !tunnelDomain.test(url.host) || url.username ||
-        url.password || url.pathname !== '/' || !/^[A-Za-z0-9_-]{16}$/.test(id ?? '')) return null;
+    const fixed = fixedDomain.test(url.host);
+    if (url.protocol !== 'https:' || (!fixed && !tunnelDomain.test(url.host)) || url.username ||
+        url.password || url.pathname !== '/') return null;
+    // Sabit sunucunun ana adresi yeni oda açar.
+    if (fixed && id === null) return new URL(url.origin);
+    if (!/^[A-Za-z0-9_-]{16}$/.test(id ?? '')) return null;
     return new URL('/?oda=' + id, url.origin);
   } catch {
     return null;
@@ -115,12 +121,47 @@ async function openVoice(url) {
     });
   }
   win.on('closed', () => windows.delete(id));
+  win.webContents.on('did-navigate-in-page', (_event, target) => {
+    const room = invite(target);
+    if (room?.search && room.origin === url.origin && fixedDomain.test(room.host)) void rememberRoom(room.href);
+  });
   try {
     await win.loadURL(url.href);
     return win;
   } catch (error) {
     if (!win.isDestroyed()) win.close();
     throw error;
+  }
+}
+
+const roomsFile = () => join(app.getPath('userData'), 'odalar.json');
+
+async function savedRooms() {
+  try {
+    const list = JSON.parse(await readFile(roomsFile(), 'utf8'));
+    return list.map(value => invite(value)).filter(url => url?.search && fixedDomain.test(url.host)).map(url => url.href);
+  } catch { return []; }
+}
+
+async function saveRooms(list) {
+  await writeFile(roomsFile(), JSON.stringify(list.slice(0, 10)));
+  if (launcher && !launcher.webContents.isDestroyed()) launcher.webContents.send('rooms:list', list.slice(0, 10));
+}
+
+async function rememberRoom(href) {
+  try { await saveRooms([href, ...(await savedRooms()).filter(item => item !== href)]); } catch {}
+}
+
+// Ücretsiz sunucu boş kalınca uyur ve ilk istekle yaklaşık bir dakikada uyanır.
+async function wakeServer(url) {
+  const deadline = Date.now() + 150_000;
+  while (true) {
+    try {
+      const response = await net.fetch(new URL('/health', url).href, { signal: AbortSignal.timeout(70_000) });
+      if (response.ok && (await response.json()).ok === true) return;
+    } catch {}
+    if (Date.now() > deadline) throw new Error('Sunucu uyanmadı.');
+    await delay(2000);
   }
 }
 
@@ -351,9 +392,17 @@ app.whenReady().then(() => {
   ipcMain.handle('host:join', launcherOnly(async raw => {
     const url = invite(raw);
     if (!url) throw new Error('Geçerli bir odaya ait HTTPS davet bağlantısı gir.');
-    try { await openVoice(url); }
-    catch { throw new Error('Odaya ulaşılamadı. Odayı açan kişinin uygulaması açık olmalı.'); }
+    const fixed = fixedDomain.test(url.host);
+    try {
+      if (fixed) await wakeServer(url);
+      await openVoice(url);
+    } catch {
+      throw new Error(fixed ? 'Odaya ulaşılamadı. İnternetini ve bağlantıyı kontrol et.' :
+        'Odaya ulaşılamadı. Odayı açan kişinin uygulaması açık olmalı.');
+    }
   }));
+  ipcMain.handle('rooms:list', launcherOnly(savedRooms));
+  ipcMain.handle('rooms:forget', launcherOnly(async href => saveRooms((await savedRooms()).filter(item => item !== href))));
   ipcMain.handle('update:run', launcherOnly(() => update.run?.()));
   showLauncher();
   startUpdates();
