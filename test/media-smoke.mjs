@@ -103,7 +103,7 @@ try {
   await guest.locator('#live-badge').waitFor({ state: 'visible' });
   assert.equal(await guest.locator('#screen-view').evaluate(video => video.controls), false);
   const asked = await host.evaluate(() => window.captureOptions);
-  assert.deepEqual([asked.video.height.max, asked.video.frameRate.max, asked.audio.restrictOwnAudio], [1080, 60, true]);
+  assert.deepEqual([asked.video.height.max, asked.video.frameRate.max, asked.audio.restrictOwnAudio], [1080, 240, true]);
   // Yayın sesi stereo gelir ve yalnızca izleyende kısılır.
   const channels = await guest.evaluate(async () => {
     const context = new AudioContext();

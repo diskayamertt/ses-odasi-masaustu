@@ -162,7 +162,7 @@ input[type="range"] { min-width: 0; height: 24px; margin: 0; accent-color: var(-
 .ayarlar h2 { font-size: 20px; }
 .ayarlar p { font-size: 13px; }
 .ayarlar p:empty { display: none; }
-.ayarlar fieldset { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0; padding: 0; border: 0; }
+.ayarlar fieldset { display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; gap: 8px; margin: 0; padding: 0; border: 0; }
 .ayarlar legend { padding: 0 0 8px; font-weight: 650; }
 .ayarlar fieldset input { position: absolute; opacity: 0; }
 .ayarlar fieldset span { display: grid; place-items: center; min-height: 40px; border-radius: 6px; background: var(--yuzey); font-weight: 650; cursor: pointer; }

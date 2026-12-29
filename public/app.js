@@ -405,16 +405,19 @@ function streamChoice() {
   const data = new FormData(el.streamSettings);
   const height = Number(data.get('height'));
   const fps = Number(data.get('fps'));
-  return { height, fps, video: { width: { max: height * 16 / 9 }, height: { max: height }, frameRate: { ideal: fps, max: fps } } };
+  return { height, fps, limitless: fps > 60, video: { width: { max: height * 16 / 9 }, height: { max: height }, frameRate: { ideal: fps, max: fps } } };
 }
 
 // İzleyicinin de açabildiği biçimler içinden ekran kartının kodladığı ilkini seçer.
 async function pickCodec(codecs, video) {
-  for (const type of ['video/H265', 'video/AV1', 'video/H264']) {
-    for (const codec of codecs.filter(item => item.mimeType === type)) {
-      const contentType = type + (codec.sdpFmtpLine ? ';' + codec.sdpFmtpLine : '');
-      const info = await navigator.mediaCapabilities.encodingInfo({ type: 'webrtc', video: { ...video, contentType } }).catch(() => null);
-      if (info?.supported && info.smooth && info.powerEfficient) return codec;
+  // İstenen hızı kodlayan yoksa bir alt hızda ekran kartı aranır; işlemci son çaredir.
+  for (const framerate of [video.framerate, 120, 60, 30].filter((rate, index) => !index || rate < video.framerate)) {
+    for (const type of ['video/H265', 'video/AV1', 'video/H264']) {
+      for (const codec of codecs.filter(item => item.mimeType === type)) {
+        const contentType = type + (codec.sdpFmtpLine ? ';' + codec.sdpFmtpLine : '');
+        const info = await navigator.mediaCapabilities.encodingInfo({ type: 'webrtc', video: { ...video, framerate, contentType } }).catch(() => null);
+        if (info?.supported && info.smooth && info.powerEfficient) return codec;
+      }
     }
   }
   return codecs.find(item => item.mimeType === 'video/H264');
@@ -426,7 +429,8 @@ async function tuneScreen(state) {
   if (!track) return;
   const { fps } = streamChoice();
   const { width = 1920, height = 1080 } = track.getSettings();
-  const bitrate = Math.min(40_000_000, Math.round(width * height * fps / 10));
+  // 60 fps üstünde kareler birbirine çok benzer; yarım kat fazla hız yeter.
+  const bitrate = Math.min(60_000_000, Math.round(width * height * Math.min(fps, 60) / 10 * (fps > 60 ? 1.5 : 1)));
   await Promise.all([...state.peers.values()].map(async peer => {
     const { pc } = peer;
     const sender = pc.getTransceivers()[1]?.sender;
@@ -456,14 +460,14 @@ async function changeStream(state) {
   }
 }
 
-// Önce tam çözünürlük denenir. 60 fps seçiliyken bir izleyiciye giden kare hızı 5 saniye
+// Önce tam çözünürlük denenir. 60 fps ya da sınırsız seçiliyken bir izleyiciye giden kare hızı 5 saniye
 // düşük kalırsa o izleyici için çözünürlük feda edilir; hareketsiz ekran buna sayılmaz.
 function keepSmooth(state, peer, reports) {
-  if (peer.slowFor >= 5 || streamChoice().fps !== 60) return;
+  if (peer.slowFor >= 5 || streamChoice().fps < 60) return;
   const video = [...reports.values()].filter(report => report.kind === 'video');
   const source = video.find(report => report.type === 'media-source')?.framesPerSecond ?? 0;
   const sent = video.find(report => report.type === 'outbound-rtp')?.framesPerSecond ?? 0;
-  peer.slowFor = source >= 30 && sent < source * 0.75 ? peer.slowFor + 1 : 0;
+  peer.slowFor = source >= 30 && sent < Math.min(source, 60) * 0.75 ? peer.slowFor + 1 : 0;
   if (peer.slowFor === 5) void tuneScreen(state);
 }
 
@@ -517,16 +521,46 @@ async function receive(state, peer, data) {
   }
 }
 
+// Kopan kişi giriş ekranına atılmaz: aynı odaya aynı adla kendiliğinden geri girer.
+// Mikrofon, yayın ve çalan dosya açık kalır; yalnızca oda bağlantısı yeniden kurulur.
+async function rejoin(state) {
+  const access = await api('join', { name: state.name, room: state.room, muted: state.muted, previous: state.token },
+    AbortSignal.any([state.abort.signal, AbortSignal.timeout(70_000)]));
+  if (!isActive(state)) {
+    leaveRequest(access);
+    return;
+  }
+  for (const peer of state.peers.values()) closePeer(peer);
+  state.peers.clear();
+  for (const row of state.rows.values()) row.node.remove();
+  state.rows.clear();
+  if (access.epoch !== state.epoch) {
+    chat.restart();
+    video.reset();
+  }
+  Object.assign(state, access, { people: [], hidden: { screen: false, music: false } });
+  for (const [kind, source] of [['screen', state.screenStream], ['music', state.musicSource]]) {
+    if (!source) continue;
+    try { await call(state, 'media', { kind, active: true }); }
+    catch (error) {
+      if (!isActive(state)) return;
+      // Bu arada başkası yayına başladıysa onunki sürer.
+      if (error.status === 409) await stopMedia(state, kind);
+      else throw error;
+    }
+  }
+}
+
 async function syncRoom(state) {
   let revision = -1;
   let cursor = 0;
-  let lastSuccess = Date.now();
+  let failures = 0;
   while (isActive(state)) {
     try {
       const result = await api('poll', { token: state.token, revision, cursor, chat: chat.cursor },
         AbortSignal.any([state.abort.signal, AbortSignal.timeout(21_000)]));
       if (!isActive(state)) return;
-      lastSuccess = Date.now();
+      failures = 0;
       state.offline = false;
       state.clockOffset = result.now - Date.now();
       chat.receive(result.messages, state.id);
@@ -561,13 +595,30 @@ async function syncRoom(state) {
       status(state);
     } catch (err) {
       if (!isActive(state)) return;
-      if (err.status === 401 || Date.now() - lastSuccess > 50_000) {
-        exit('Oda bağlantısı kesildi. Davet hâlâ geçerliyse tekrar katılabilirsin.');
-        return;
-      }
       state.offline = true;
       status(state);
-      await new Promise(resolve => setTimeout(resolve, 850));
+      if (err.status === 401) {
+        try {
+          await rejoin(state);
+          if (!isActive(state)) return;
+          revision = -1;
+          cursor = 0;
+          failures = 0;
+          continue;
+        } catch (error) {
+          if (!isActive(state)) return;
+          if ([404, 409].includes(error.status)) {
+            exit(error.message);
+            return;
+          }
+        }
+      }
+      // İnternet ya da sunucu uzun süre gelmezse yaklaşık 15 dakika sonra bırakılır.
+      if (++failures > 100) {
+        exit('Odaya uzun süre ulaşılamadı. Bağlantın gelince tekrar katılabilirsin.');
+        return;
+      }
+      await new Promise(resolve => setTimeout(resolve, Math.min(10_000, 850 * failures)));
     }
   }
 }
@@ -614,7 +665,7 @@ async function enter(withMic) {
     el.lobbyError.textContent = 'Odaya bağlanıyor…';
     const access = await api('join', { name: el.name.value, room: inviteId(), muted: !stream }, AbortSignal.timeout(70_000));
     const state = {
-      ...access, context, stream, muted: !stream, deaf: false, offline: false,
+      ...access, name: el.name.value.trim(), context, stream, muted: !stream, deaf: false, offline: false,
       rows: new Map(), peers: new Map(), volumes: new Map(), people: [], capacity: 6, abort: new AbortController(), iceServers: stun,
       hidden: { screen: false, music: false }, hideBusy: false, view: null, sources: [], fresh: new Set(), clockOffset: 0,
     };

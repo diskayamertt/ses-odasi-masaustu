@@ -7,9 +7,10 @@ const link = byId('link');
 const form = byId('join');
 const feedback = byId('feedback');
 
-window.rooms.onStatus(({ message, busy, active }) => {
+window.rooms.onStatus(({ message, busy, active, reopen }) => {
   byId('status').textContent = message;
-  start.disabled = busy || active;
+  start.disabled = busy || (active && !reopen);
+  start.textContent = reopen ? 'Odama dön' : 'Sunucuyu başlat';
   stop.disabled = !busy && !active;
 });
 window.rooms.onUpdate(({ version, message, action }) => {

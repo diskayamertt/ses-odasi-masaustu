@@ -129,6 +129,8 @@ function createChat({ el, send, addVideo, isVisible }) {
 
   return {
     get cursor() { return cursor; },
+    // Sunucu yeniden başladıysa mesaj numaraları baştan başlar; ekrandaki mesajlar kalır.
+    restart() { cursor = 0; },
     opened() { toBottom(); markSeen(); showUnread(); },
     receive(messages, selfId) {
       const fresh = messages.filter(message => message.id > cursor);

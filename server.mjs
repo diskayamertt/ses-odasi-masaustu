@@ -131,7 +131,7 @@ function isOwnRoom(id) {
 }
 
 function openRoom(id) {
-  const room = { id, revision: 0, members: new Map(), messages: [], messageId: 0, entryId: 0,
+  const room = { id, epoch: randomBytes(6).toString('hex'), revision: 0, members: new Map(), messages: [], messageId: 0, entryId: 0,
     watch: { current: null, playing: false, position: 0, at: 0, version: 0, queue: [] } };
   rooms.set(id, room);
   return room;
@@ -144,13 +144,21 @@ function join(req, body) {
   if (++entry.count > 45 || sessions.size >= 500) throw error(429, 'Sunucu yoğun. Biraz sonra tekrar dene.');
   const name = typeof body.name === 'string' ? body.name.trim().replace(/[\u0000-\u001f\u007f]/g, '') : '';
   if (!name || name.length > 24) throw error(400, '1–24 karakterlik bir ad yaz.');
+  // Bağlantısı kopan kişi geri gelince eski kaydı yer kaplamasın ve odada iki kez görünmesin.
+  const previous = sessions.get(body.previous);
   let room;
   if (body.room === null) {
     room = openRoom(newRoomId());
   } else {
     room = rooms.get(body.room) ?? (isOwnRoom(body.room) ? openRoom(body.room) : null);
     if (!room) throw error(404, 'Oda kapanmış veya davet bağlantısı geçersiz.');
-    if (room.members.size >= limit) throw error(409, 'Bu oda dolu. En fazla ' + limit + ' kişi katılabilir.');
+    const returning = previous?.room === room;
+    if (room.members.size - (returning ? 1 : 0) >= limit) throw error(409, 'Bu oda dolu. En fazla ' + limit + ' kişi katılabilir.');
+  }
+  if (previous?.room === room) {
+    sessions.delete(previous.token);
+    room.members.delete(previous.id);
+    previous.poll?.finish(true);
   }
   const taken = new Set([...room.members.values()].map(member => member.seat));
   let seat = 0;
@@ -162,7 +170,7 @@ function join(req, body) {
   room.members.set(member.id, member);
   sessions.set(member.token, member);
   notify(room);
-  return { id: member.id, token: member.token, room: room.id };
+  return { id: member.id, token: member.token, room: room.id, epoch: room.epoch };
 }
 
 function poll(member, body, res) {

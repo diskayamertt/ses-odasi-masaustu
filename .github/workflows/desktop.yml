@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: v2.3.0 sürümünü yayınla
+        description: v2.4.0 sürümünü yayınla
         type: boolean
         default: false
 permissions:
@@ -24,6 +24,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: node test/media-smoke.mjs
       - run: node test/room-persistence.mjs
+      - run: node test/reconnect.mjs
   package:
     timeout-minutes: 25
     strategy:
@@ -110,19 +111,19 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          win=dist/Sedir-2.3.0-win-x64.exe
-          arm=dist/Sedir-2.3.0-mac-arm64.dmg
-          intel=dist/Sedir-2.3.0-mac-x64.dmg
+          win=dist/Sedir-2.4.0-win-x64.exe
+          arm=dist/Sedir-2.4.0-mac-arm64.dmg
+          intel=dist/Sedir-2.4.0-mac-x64.dmg
           for asset in "$win" "$win.blockmap" dist/latest.yml "$arm" "$intel"; do test -s "$asset"; done
           cat > release-notes.md <<'NOTES'
-          ## v2.3.0
+          ## v2.4.0
 
-          - **Kalıcı oda**: ücretsiz bir Render sunucusuna kurulan odanın daveti hiç değişmez. Kurulumu README anlatır.
-          - Uygulama girdiğin kalıcı odaları hatırlar, ana ekrandan tek tıkla açar.
-          - Kalıcı odaya uygulamadan girmek için bu sürüm gerekir. Windows 2.2.0 kendiliğinden güncellenir.
+          - Bağlantısı kopan kişi giriş ekranına atılmaz, aynı odaya kendiliğinden geri girer.
+          - Odayı açan kişi oda penceresini kapatınca sunucu durmaz, arkadaşları odada kalır.
+          - Yayın ayarlarına **Sınırsız** fps seçeneği geldi. Gerçek hız ekrana, ekran kartına ve internete bağlıdır.
 
           Windows x64, Apple Silicon ve Intel Mac paketleri mevcut. Paketler yayıncı sertifikasıyla imzalanmadığından işletim sistemi ilk açılışta uyarı gösterebilir.
           NOTES
-          gh release create v2.3.0 "$win#Windows x64" "$arm#macOS Apple Silicon" "$intel#macOS Intel" "$win.blockmap" dist/latest.yml --target "$GITHUB_SHA" --title 'Sedir v2.3.0' --notes-file release-notes.md --draft
-          test "$(gh release view v2.3.0 --json assets --jq '.assets | length')" -eq 5
-          gh release edit v2.3.0 --draft=false --latest
+          gh release create v2.4.0 "$win#Windows x64" "$arm#macOS Apple Silicon" "$intel#macOS Intel" "$win.blockmap" dist/latest.yml --target "$GITHUB_SHA" --title 'Sedir v2.4.0' --notes-file release-notes.md --draft
+          test "$(gh release view v2.4.0 --json assets --jq '.assets | length')" -eq 5
+          gh release edit v2.4.0 --draft=false --latest

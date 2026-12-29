@@ -10,8 +10,9 @@ Kendi bilgisayarında oda açar. Bir VPS ya da Render servisi gerektirmez.
    alanına yapıştırabilir. Aynı odada en fazla altı kişi olabilir.
 
 Sunucu ve ücretsiz Cloudflare Quick Tunnel, oda açan bilgisayarda çalışır.
-Odanın host penceresi kapanınca tünel de kapanır. Yeniden başlatınca yeni bağlantı
-oluşur. Cloudflare yeni adresi bazen dakikalar sonra yayınlar; Sedir bu sırada tüneli
+Oda pencereni kapatsan da sunucu çalışır ve arkadaşların odada kalır; **Odama dön** ile
+geri girersin. Sunucu, **Sunucuyu durdur** ile ya da ana pencere kapanınca durur.
+Yeniden başlatınca yeni bağlantı oluşur. Cloudflare yeni adresi bazen dakikalar sonra yayınlar; Sedir bu sırada tüneli
 açık tutup bekler ve adres hazır olunca odayı açar. Sunucuyu durdurup yeniden
 başlatmak beklemeyi baştan başlatır.
 
@@ -28,10 +29,10 @@ indirme sayfası açılır. Güncellemeler bu deponun son GitHub sürümünden g
   bir katılımcı paylaşabilir. Windows uygulamasında bilgisayarın sesi de gider,
   odadaki konuşmalar yayına karışmaz. Mac uygulamasında yayın sessizdir. Yayın **Perde**'de görünür;
   **Tam ekran** düğmesi, çift tıklama veya F tuşu tam ekranı açar.
-- **Yayın ayarları** ile 1080p ya da 4K, 30 ya da 60 fps seçilir; yayın sürerken de
+- **Yayın ayarları** ile 1080p ya da 4K, 30 fps, 60 fps ya da **Sınırsız** seçilir; yayın sürerken de
   değişir. Yayın sesi izleyende ayrıca kısılır. Her izleyiciye ayrı kopya gider:
-  1080p 60 fps kişi başı 12 Mb/sn'ye, 4K 60 fps 40 Mb/sn'ye kadar yükleme hızı
-  kullanır. Bağlantı yetmezse 60 fps'te çözünürlük, 30 fps'te kare hızı düşer.
+  1080p 60 fps kişi başı 12 Mb/sn'ye, 4K 60 fps 40 Mb/sn'ye, 4K Sınırsız 60 Mb/sn'ye kadar yükleme
+  hızı kullanır. Bağlantı yetmezse 60 fps ve Sınırsız'da çözünürlük, 30 fps'te kare hızı düşer.
   Oyun oynarken yükleme hattın doluyorsa 1080p seç.
 - **Sıradakiler** bölümüne YouTube bağlantısı yapıştır. Video herkeste aynı anda
   çalar; oynatma, duraklatma ve konum ortaktır, ses seviyesi kişiseldir. Oynatma

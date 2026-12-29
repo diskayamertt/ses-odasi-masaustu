@@ -5,6 +5,7 @@ const {
 } = require('electron');
 const { spawn } = require('node:child_process');
 const { mkdtemp, readFile, rm, writeFile } = require('node:fs/promises');
+const { randomBytes } = require('node:crypto');
 const { join } = require('node:path');
 const { tmpdir } = require('node:os');
 const { pathToFileURL } = require('node:url');
@@ -97,18 +98,19 @@ function configurePermissions() {
   }, { useSystemPicker: true });
 }
 
-function makeWindow(options = {}, preload) {
+function makeWindow(options = {}, preload, preferences = {}) {
   const win = new BrowserWindow({
     backgroundColor: '#14252A', title: 'Sedir',
     ...options,
-    webPreferences: { preload, nodeIntegration: false, contextIsolation: true, sandbox: true },
+    webPreferences: { preload, nodeIntegration: false, contextIsolation: true, sandbox: true, ...preferences },
   });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   return win;
 }
 
 async function openVoice(url) {
-  const win = makeWindow({ width: 1320, height: 820, minWidth: 440, minHeight: 510 });
+  // Oyun öndeyken arkada kalan oda uyutulmasın; yoksa bağlantısı kopar.
+  const win = makeWindow({ width: 1320, height: 820, minWidth: 440, minHeight: 510 }, undefined, { backgroundThrottling: false });
   const id = win.webContents.id;
   windows.set(id, url.origin);
   win.webContents.setWindowOpenHandler(({ url: target }) => {
@@ -182,7 +184,7 @@ async function openLink(win, target) {
 }
 
 function status(message, busy) {
-  if (launcher && !launcher.webContents.isDestroyed()) launcher.webContents.send('host:status', { message, busy, active: Boolean(host) });
+  if (launcher && !launcher.webContents.isDestroyed()) launcher.webContents.send('host:status', { message, busy, active: Boolean(host), reopen: Boolean(host?.url && !host.room) });
 }
 
 function waitForEvent(emitter, event, read, timeout, failures) {
@@ -227,9 +229,29 @@ function checkHost(current) {
   if (host !== current) throw new Error('Sunucu durduruldu.');
 }
 
+// Odayı açan pencereyi kapatsa da sunucu çalışır; arkadaşları odada kalır.
+async function openHostRoom(current) {
+  const room = await openVoice(current.url);
+  if (host !== current) {
+    if (!room.isDestroyed()) room.close();
+    return;
+  }
+  current.room = room;
+  room.webContents.on('did-navigate-in-page', (_event, target) => {
+    if (new URL(target).searchParams.has('oda')) current.url = new URL(target);
+  });
+  room.once('closed', () => {
+    if (host !== current) return;
+    current.room = null;
+    status('Oda penceren kapandı ama sunucu açık, arkadaşların odada kalır.', false);
+  });
+  status('Sunucu açık. Oda penceresinden davet bağlantısını paylaş.', false);
+}
+
 async function startHost() {
   if (host) {
-    host.room?.focus();
+    if (host.room) host.room.focus();
+    else if (host.url) await openHostRoom(host);
     return;
   }
   const current = { abort: new AbortController() };
@@ -237,7 +259,7 @@ async function startHost() {
   status('Yerel sunucu başlatılıyor…', true);
   try {
     current.server = utilityProcess.fork(join(resources('hosted'), 'server.mjs'), [], {
-      env: { ...process.env, HOST: '127.0.0.1', PORT: '0', ROOM_HOST_ONLY: '1' },
+      env: { ...process.env, HOST: '127.0.0.1', PORT: '0', ROOM_HOST_ONLY: '1', ROOM_SECRET: randomBytes(24).toString('hex') },
     });
     const port = await waitForEvent(current.server, 'message', entry => entry?.port, 10_000, ['exit']);
     checkHost(current);
@@ -291,13 +313,8 @@ async function startHost() {
     }
     local.searchParams.set('yayin', publicUrl);
     checkHost(current);
-    current.room = await openVoice(local);
-    if (host !== current) {
-      if (!current.room.isDestroyed()) current.room.close();
-      return;
-    }
-    current.room.once('closed', () => { if (host === current) void stopHost(); });
-    status('Sunucu açık. Oda penceresinden davet bağlantısını paylaş.', false);
+    current.url = local;
+    await openHostRoom(current);
   } catch (error) {
     if (host === current) await stopHost(error.message);
   }
@@ -319,7 +336,7 @@ function watchWindowsUpdates() {
   autoUpdater.on('update-downloaded', ({ version }) => showUpdate({
     message: 'Sedir ' + version + ' hazır.', action: 'Güncelle ve yeniden başlat',
     run: async () => {
-      if (windows.size) {
+      if (windows.size || host) {
         const { response } = await dialog.showMessageBox(launcher, {
           type: 'question', title: 'Güncelle', message: 'Güncelleme açık odandan çıkarır.',
           detail: 'Odayı sen açtıysan oda herkes için kapanır. Şimdi güncellemezsen yeni sürüm uygulamayı kapatınca kurulur.',
@@ -359,6 +376,14 @@ function showLauncher() {
   if (launcher && !launcher.isDestroyed()) return launcher.focus();
   launcher = makeWindow({ width: 610, height: 530, minWidth: 425, minHeight: 475 }, join(__dirname, 'preload.cjs'));
   launcher.webContents.on('will-navigate', event => event.preventDefault());
+  launcher.on('close', event => {
+    if (!host?.url || stopping) return;
+    const choice = dialog.showMessageBoxSync(launcher, {
+      type: 'question', title: 'Sunucu açık', message: 'Bu pencereyi kapatırsan sunucu durur ve odadaki herkes düşer.',
+      buttons: ['Sunucuyu durdur ve kapat', 'Açık kalsın'], defaultId: 1, cancelId: 1, noLink: true,
+    });
+    if (choice !== 0) event.preventDefault();
+  });
   launcher.on('closed', () => { launcher = null; void stopHost(); });
   launcher.webContents.on('did-finish-load', () => showUpdate());
   void launcher.loadFile(launcherFile);
