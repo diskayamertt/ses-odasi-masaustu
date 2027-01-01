@@ -1,14 +1,50 @@
 // Mikrofon sesini ağa gitmeden önce dengeler. Tarayıcının otomatik kazancı sessizlikte
 // yükselip ani bağırışta tavana çarptığı için kapalıdır; yerine bu işlemci çalışır.
-const ceiling = 0.7; // −3 dB: ses kodlayıcının ekleyeceği küçük taşmalara yer bırakır.
-const wanted = -20;
-const mostBoost = 15;
-const mostCut = -10;
+// Giden ses dengelenir; −3 dB tavan ses kodlayıcının ekleyeceği küçük taşmalara yer bırakır.
+// Gelen ses yalnızca kısılır: bağıran, sesini dengelemeyen eski bir sürümde bile patlamaz.
+const roles = {
+  send: { ceiling: 0.7, wanted: -20, mostBoost: 15, mostCut: -10 },
+  listen: { ceiling: 0.45, wanted: -20, mostBoost: 0, mostCut: -14 },
+};
 const db = value => 20 * Math.log10(value + 1e-9);
 
+// RNNoise: klavye, fan ve sokak gürültüsünü konuşmadan ayırır. Ses bilgisayardan çıkmadan işlenir.
+// 48 kHz'te 480 örneklik dilimlerle çalışır, 10 ms gecikme ekler.
+class NoiseFilter {
+  constructor(module) {
+    let memory = null;
+    const { c, d: start, f: create, g: allocate, j: run } = new WebAssembly.Instance(module, { a: {
+      a: size => { try { memory.grow(Math.ceil((size - memory.buffer.byteLength) / 65536)); return 1; } catch { return 0; } },
+      b: (to, from, count) => { new Uint8Array(memory.buffer).copyWithin(to, from, from + count); },
+    } }).exports;
+    memory = c;
+    start();
+    Object.assign(this, { memory, run, state: create(0), at: allocate(480 * 4), size: 480, index: 0, speech: 0 });
+    this.ready = new Float32Array(480);
+  }
+
+  process(samples) {
+    const heap = new Float32Array(this.memory.buffer, this.at, this.size);
+    for (let i = 0; i < samples.length; i += 1) {
+      heap[this.index] = samples[i] * 32768;
+      samples[i] = this.ready[this.index];
+      if (++this.index < this.size) continue;
+      this.index = 0;
+      this.speech = this.run(this.state, this.at, this.at);
+      for (let k = 0; k < this.size; k += 1) this.ready[k] = heap[k] / 32768;
+    }
+  }
+}
+
 class VoiceProcessor extends AudioWorkletProcessor {
-  constructor() {
+  constructor({ processorOptions = {} } = {}) {
     super();
+    Object.assign(this, roles[processorOptions.role ?? 'send']);
+    this.filter = null;
+    if (processorOptions.noise && sampleRate === 48_000) {
+      try { this.filter = new NoiseFilter(processorOptions.noise); } catch { this.port.postMessage('no-filter'); }
+    }
+    this.cleaned = new Float32Array(128);
     this.length = Math.round(sampleRate * 0.005);
     this.delay = new Float32Array(this.length);
     this.average = new Float64Array(this.length).fill(1);
@@ -36,8 +72,9 @@ class VoiceProcessor extends AudioWorkletProcessor {
     this.power += (sum / input.length - this.power) * Math.min(1, seconds / 1);
     const loud = db(Math.sqrt(this.power));
     const now = db(Math.sqrt(sum / input.length));
-    if (now < -50 || loud < -50) return;
-    const target = Math.min(mostBoost, Math.max(mostCut, wanted - loud));
+    // Gürültü konuşma sanılıp yükseltilmez.
+    if (now < -50 || loud < -50 || this.filter?.speech < 0.6) return;
+    const target = Math.min(this.mostBoost, Math.max(this.mostCut, this.wanted - loud));
     // Hecelerin doğal iniş çıkışı korunur; yalnızca belirgin fark düzeltilir.
     if (Math.abs(target - this.boost) < 2) return;
     this.boost += Math.max(-15 * seconds, Math.min(4 * seconds, target - this.boost));
@@ -45,17 +82,25 @@ class VoiceProcessor extends AudioWorkletProcessor {
 
   process([[input]], [[output]]) {
     if (!input) return true;
+    for (const raw of input) {
+      // Ses daha bilgisayara girerken kesilmişse bunu hiçbir işlem düzeltemez; kullanıcıya bildirilir.
+      this.flat = Math.abs(raw) > 0.985 ? this.flat + 1 : 0;
+      if (this.flat === 3) this.hits += 1;
+    }
+    if (this.filter) {
+      if (this.cleaned.length !== input.length) this.cleaned = new Float32Array(input.length);
+      this.cleaned.set(input);
+      this.filter.process(this.cleaned);
+      input = this.cleaned;
+    }
     this.level(input);
     const goal = 10 ** (this.boost / 20);
     const step = (goal - this.gain) / input.length;
     for (let i = 0; i < input.length; i += 1) {
       const raw = input[i];
-      // Ses daha bilgisayara girerken kesilmişse bunu hiçbir işlem düzeltemez; kullanıcıya bildirilir.
-      this.flat = Math.abs(raw) > 0.985 ? this.flat + 1 : 0;
-      if (this.flat === 3) this.hits += 1;
       this.gain += step;
       const sample = raw * this.gain;
-      const need = Math.min(1, ceiling / (Math.abs(sample) + 1e-9));
+      const need = Math.min(1, this.ceiling / (Math.abs(sample) + 1e-9));
       while (this.head !== this.tail && this.queue[(this.tail + this.size - 1) % this.size] >= need) this.tail = (this.tail + this.size - 1) % this.size;
       this.queue[this.tail] = need;
       this.times[this.tail] = this.time;

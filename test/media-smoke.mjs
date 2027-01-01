@@ -96,7 +96,9 @@ try {
   for (const page of [host, guest]) {
     await page.getByText('Ses bağlantısı açık', { exact: true }).waitFor({ state: 'visible', timeout: 15_000 });
   }
+  await guest.getByRole('button', { name: /^Ada/ }).click();
   await guest.getByRole('slider', { name: 'Ada ses seviyesi' }).fill('35');
+  await guest.keyboard.press('Escape');
   assert.equal(await guest.locator('#audio audio').first().evaluate(audio => audio.volume), 0.35);
   await host.locator('#screen').click();
   await guest.waitForFunction(() => document.querySelector('#screen-view').videoWidth >= 300, null, { timeout: 15_000 });
@@ -202,6 +204,7 @@ try {
 
   // Video iki tarafta birlikte açılır, durur ve aynı konuma gider.
   const add = async (page, url) => {
+    await page.locator('#pane-queue').click();
     await page.locator('#youtube-url').fill(url);
     await page.locator('#link-form button').click();
   };
@@ -239,6 +242,8 @@ try {
   frames[0] = await (await host.locator('#video-frame iframe').elementHandle()).contentFrame();
   await frames[0].waitForFunction('state === 1 && time > 60');
   // Biten video sıradakini bir kez başlatır.
+  await host.locator('#pane-chat').click();
+  await guest.locator('#pane-chat').click();
   await guest.locator('#chat-text').fill('https://www.youtube.com/watch?v=Second12345');
   await guest.locator('#chat-text').press('Enter');
   await host.locator('.mesaj button').click();

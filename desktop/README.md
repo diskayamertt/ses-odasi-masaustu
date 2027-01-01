@@ -29,7 +29,7 @@ indirme sayfası açılır. Güncellemeler bu deponun son GitHub sürümünden g
   bir katılımcı paylaşabilir. Windows uygulamasında bilgisayarın sesi de gider,
   odadaki konuşmalar yayına karışmaz. Mac uygulamasında yayın sessizdir. Yayın **Perde**'de görünür;
   **Tam ekran** düğmesi, çift tıklama veya F tuşu tam ekranı açar.
-- **Yayın ayarları** ile 1080p ya da 4K, 30 fps, 60 fps ya da **Sınırsız** seçilir; yayın sürerken de
+- **Ayarlar** ile 1080p ya da 4K, 30 fps, 60 fps ya da **Sınırsız** seçilir; yayın sürerken de
   değişir. Yayın sesi izleyende ayrıca kısılır. Her izleyiciye ayrı kopya gider:
   1080p 60 fps kişi başı 12 Mb/sn'ye, 4K 60 fps 40 Mb/sn'ye, 4K Sınırsız 60 Mb/sn'ye kadar yükleme
   hızı kullanır. Bağlantı yetmezse 60 fps ve Sınırsız'da çözünürlük, 30 fps'te kare hızı düşer.
@@ -40,7 +40,7 @@ indirme sayfası açılır. Güncellemeler bu deponun son GitHub sürümünden g
 - **Bende kapat** yayını, videoyu ya da ses dosyasını yalnızca sende kapatır; odadakiler
   devam eder. Aynı yerden yeniden açılır. Yeni bir yayın ya da dosya açık başlar.
 - **Laf** yazılı sohbettir. Son 200 mesaj odada kalır, oda kapanınca silinir.
-- **Minderler**'de kişinin altındaki kaydırıcı sadece senin duyduğun seviyeyi değiştirir.
+- **Minderler**'de kişiye basınca çıkan kaydırıcı sadece senin duyduğun seviyeyi değiştirir.
 - **Ses dosyası çal** bölümünde paylaşma hakkın bulunan bir dosya seçip **Çal**
   düğmesine bas. Dosya sesi, mikrofon sesinden ayrı ayarlanır.
 
@@ -61,8 +61,16 @@ Uygun mimaride resmi Cloudflare `cloudflared` aracını `desktop/tools` içine
 `cloudflared.exe` veya `cloudflared` adıyla koy. `npm start` geliştirme
 penceresini açar. Paketlemek için `npm run dist` çalıştır.
 
+## Ses ve susturma
+
+- **Ayarlar** içinde gürültü engelleme seçilir: Kapalı, Standart, Güçlü. Güçlü, klavye ve fan sesini
+  [RNNoise](https://github.com/xiph/rnnoise) ile senin bilgisayarında ayıklar.
+- **Bağıranların sesini kıs** açıkken yüksek sesler sende kısılır.
+- Kişinin adına basınca ses düzeyi, **Yalnızca bende sustur** ve **Herkes için sustur** çıkar.
+  Herkes için susturulanı, kendisi dahil odadaki herkes yeniden açabilir.
+
 ## 101 Okey
 
-Odanın üstündeki **101 Okey** masayı kurar. Dört yer vardır; boş yerlere bot oturur.
+Alttaki **101** düğmesi masayı kurar. Dört yer vardır; boş yerlere bot oturur.
 Katlamalı ya da katlamasız, tekli ya da eşli, çanaklı ya da çanaksız ve 1–11 el seçilir. Oyundan çıkanın ya da 75 saniyede
 oynamayanın yerine bot oynar; **Oyuna dön** ile yerini geri alır. Kurallar masada yazar.

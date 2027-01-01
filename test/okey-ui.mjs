@@ -118,7 +118,7 @@ try {
   await shot(can, 'yerine');
   await ada.locator('#okey-open').click();
   assert.equal(await ada.locator('#okey-panel').isVisible(), false);
-  assert.equal(await ada.locator('#queue-pane').isVisible(), true);
+  assert.equal(await ada.locator('#screen-empty').isVisible(), true);
   assert.deepEqual(problems, []);
   console.log('PASS: 101 lobby, seats, dragging, full hand, scores, spectators and phone layout.');
 } finally {

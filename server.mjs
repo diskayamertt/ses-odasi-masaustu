@@ -22,6 +22,9 @@ for (const [route, file, type] of [
   ['/chat.js', 'chat.js', 'text/javascript'],
   ['/okey.js', 'okey.js', 'text/javascript'],
   ['/voice.js', 'voice.js', 'text/javascript'],
+  ['/simge.svg', 'simge.svg', 'image/svg+xml'],
+  ['/rnnoise.wasm', 'rnnoise.wasm', 'application/wasm'],
+  ['/rnnoise-lisans.txt', 'rnnoise-lisans.txt', 'text/plain'],
   ['/okey-rules.mjs', 'okey-rules.mjs', 'text/javascript'],
 ]) {
   assets.set(route, { body: await readFile(new URL('./public/' + file, import.meta.url)), type });
@@ -33,7 +36,7 @@ const headers = {
   // YouTube gömülü oynatıcı kaynak adresi ister. Yalnızca köken gider, davet kodu gitmez.
   'Referrer-Policy': 'strict-origin-when-cross-origin',
   'Permissions-Policy': 'microphone=(self), camera=()',
-  'Content-Security-Policy': "default-src 'self'; frame-src https://www.youtube-nocookie.com; img-src 'self' https://i.ytimg.com; media-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+  'Content-Security-Policy': "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; frame-src https://www.youtube-nocookie.com; img-src 'self' https://i.ytimg.com; media-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
 };
 
 function json(res, status, body) {
@@ -80,8 +83,8 @@ function snapshot(member, chatCursor) {
   const { room } = member;
   return {
     now: Date.now(),
-    people: [...room.members.values()].map(({ id, name, seat, muted, screen, screenSince, music, hide }) =>
-      ({ id, name, seat, muted, screen, screenSince, music, hide })),
+    people: [...room.members.values()].map(({ id, name, seat, muted, silenced, screen, screenSince, music, hide }) =>
+      ({ id, name, seat, muted, silenced, screen, screenSince, music, hide })),
     watch: watchState(room),
     okey: room.okey?.view(member.id) ?? null,
     messages: room.messages.filter(message => message.id > chatCursor),
@@ -175,7 +178,7 @@ function join(req, body) {
   while (taken.has(seat)) seat += 1;
   const member = {
     room, name, seat, id: randomBytes(8).toString('hex'), token: randomBytes(24).toString('base64url'),
-    muted: body.muted === true, screen: false, screenSince: 0, music: false, hide: { screen: false, music: false }, seen: Date.now(), signals: [], sequence: 0, recent: {}, poll: null, turn: null,
+    muted: body.muted === true, silenced: previous?.room === room ? previous.silenced : null, screen: false, screenSince: 0, music: false, hide: { screen: false, music: false }, seen: Date.now(), signals: [], sequence: 0, recent: {}, poll: null, turn: null,
   };
   room.members.set(member.id, member);
   sessions.set(member.token, member);
@@ -404,6 +407,18 @@ const server = createServer(async (req, res) => {
       throttle(member, 'hide', 20, 10_000, 'Çok hızlı. Biraz bekle.');
       member.hide = { ...member.hide, [body.kind]: body.hidden };
       notify(member.room);
+    }
+    else if (path === '/api/silence') {
+      // Herkes herkesi susturabilir, susturulan dahil isteyen herkes yeniden açabilir.
+      const target = member.room.members.get(body.id);
+      if (!target || typeof body.silenced !== 'boolean') throw error(400, 'Bu kişi artık odada değil.');
+      throttle(member, 'silence', 10, 10_000, 'Çok hızlı. Biraz bekle.');
+      if (Boolean(target.silenced) !== body.silenced) {
+        target.silenced = body.silenced ? member.name : null;
+        addMessage(member, target === member ? (body.silenced ? 'kendini herkes için susturdu.' : 'kendi sesini yeniden açtı.') :
+          (body.silenced ? target.name + ' adlı kişiyi herkes için susturdu.' : target.name + ' adlı kişinin sesini yeniden açtı.'), true);
+        notify(member.room);
+      }
     }
     else if (path === '/api/mute') {
       member.muted = body.muted === true;

@@ -13,8 +13,10 @@ function createChat({ el, send, addVideo, isVisible }) {
 
   function showUnread() {
     document.title = unread && !isVisible() || unread && document.hidden ? '(' + unread + ') Sedir' : 'Sedir';
-    el.chatBadge.hidden = !unread;
-    el.chatBadge.textContent = String(unread);
+    for (const badge of [el.chatBadge, el.sideBadge]) {
+      badge.hidden = !unread;
+      badge.textContent = String(unread);
+    }
     el.chatJump.hidden = !unread || atBottom();
     el.chatJump.textContent = unread + ' yeni mesaj';
   }

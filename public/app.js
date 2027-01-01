@@ -12,7 +12,14 @@ const publicHost = (() => {
 // Oyun sesi işlenmeden gitsin; odadaki konuşmalar yayına geri karışmasın.
 const streamAudio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, restrictOwnAudio: true };
 const stun = [{ urls: 'stun:stun.cloudflare.com:3478' }];
-const audioConstraints = { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false } };
+// Gürültü engelleme: off, normal (tarayıcının süzgeci) ya da strong (üstüne RNNoise).
+const sound = { noise: 'strong', soften: true };
+try {
+  const saved = JSON.parse(localStorage.getItem('sedir-ses') ?? '{}');
+  if (['off', 'normal', 'strong'].includes(saved.noise)) sound.noise = saved.noise;
+  if (typeof saved.soften === 'boolean') sound.soften = saved.soften;
+} catch {}
+const audioConstraints = () => ({ audio: { echoCancellation: true, noiseSuppression: sound.noise !== 'off', autoGainControl: false } });
 let session = null;
 let joining = false;
 
@@ -20,7 +27,7 @@ const initial = name => [...name][0].toLocaleUpperCase('tr');
 
 function setButton(button, icon, label) {
   button.querySelector('use').setAttribute('href', '#i-' + icon);
-  button.querySelector('span').textContent = label;
+  button.querySelector('span').textContent = button.dataset.kisa ?? label;
   button.title = label;
   button.setAttribute('aria-label', label);
 }
@@ -29,7 +36,7 @@ const isMobile = matchMedia('(max-width: 759px)');
 const chat = createChat({
   el,
   isVisible: () => !el.room.hidden && !document.fullscreenElement && !el.stage.classList.contains('dolu') &&
-    (!isMobile.matches || el.room.dataset.pane === 'chat'),
+    el.room.dataset.pane === 'chat' && (isMobile.matches || !el.room.classList.contains('yan-kapali')),
   addVideo,
   send: async text => {
     try { await call(session, 'chat', { text }); } catch (error) { return error.message; }
@@ -89,7 +96,7 @@ function lobby(message = '') {
   el.lobbyTitle.textContent = 'Sedirde yerin hazır.';
   el.lobbyDetail.textContent = invited ? 'Adını yaz ve davet edildiğin odaya katıl.' :
     'Altı kişilik oda. Konuş, ekranını yayınla, birlikte video izle.';
-  el.join.textContent = invited ? 'Odaya katıl' : 'Oda aç';
+  el.join.querySelector('span').textContent = invited ? 'Odaya katıl' : 'Oda aç';
   el.newRoom.hidden = !invited;
   el.lobbyError.textContent = message;
 }
@@ -149,6 +156,23 @@ function audioMeter(state, stream) {
   }
 }
 
+let noiseModel = null;
+function noFilter() {
+  console.warn('Gürültü süzgeci açılamadı.');
+  el.roomNote.textContent = 'Güçlü gürültü engelleme açılamadı, standart süzgeç kullanılıyor.';
+  return null;
+}
+function loadNoiseModel() {
+  noiseModel ??= fetch('/rnnoise.wasm').then(response => response.arrayBuffer()).then(bytes => WebAssembly.compile(bytes))
+    .catch(error => { noiseModel = null; throw error; });
+  return noiseModel;
+}
+
+function loadWorklet(state) {
+  state.worklet ??= state.context.audioWorklet.addModule('/voice.js');
+  return state.worklet;
+}
+
 // Mikrofonu voice.js'ten geçirir. İşlemci açılamazsa ham ses gider, kimse sessiz kalmaz.
 async function prepareVoice(state) {
   const { context, stream } = state;
@@ -157,16 +181,19 @@ async function prepareVoice(state) {
   state.voice = null;
   if (!context?.audioWorklet || !stream) return;
   try {
-    state.worklet ??= context.audioWorklet.addModule('/voice.js');
-    await state.worklet;
+    await loadWorklet(state);
+    const noise = sound.noise === 'strong' ? await loadNoiseModel().catch(noFilter) : null;
     if (!isActive(state) || state.stream !== stream) return;
     const source = context.createMediaStreamSource(stream);
-    const node = new AudioWorkletNode(context, 'sedir-voice', { channelCount: 1, channelCountMode: 'explicit', outputChannelCount: [1] });
+    const node = new AudioWorkletNode(context, 'sedir-voice', {
+      channelCount: 1, channelCountMode: 'explicit', outputChannelCount: [1], processorOptions: { role: 'send', noise },
+    });
     const destination = context.createMediaStreamDestination();
     destination.channelCount = 1;
     source.connect(node).connect(destination);
-    node.port.onmessage = () => {
-      if (!isActive(state) || state.clipped) return;
+    node.port.onmessage = ({ data }) => {
+      if (data === 'no-filter') noFilter();
+      if (data !== 'clipped' || !isActive(state) || state.clipped) return;
       state.clipped = true;
       el.roomNote.textContent = 'Mikrofonun bağırınca tavana vuruyor. Bilgisayarının ses ayarlarından mikrofon giriş düzeyini biraz düşür.';
     };
@@ -174,7 +201,47 @@ async function prepareVoice(state) {
   } catch (error) { console.warn('Ses dengeleme açılamadı.', error); }
 }
 
+const myself = state => state.people.find(person => person.id === state.id);
+
+// Gelen konuşmayı dinleyenin tarafında da yumuşatır. Uzak ses ancak bir oynatıcıya da bağlıysa akar.
+async function routeVoice(state, peer) {
+  const { stream } = peer;
+  if (!stream) return;
+  const soft = sound.soften && state.context?.audioWorklet && state.context.state === 'running';
+  if (soft && !peer.soft) {
+    try {
+      await loadWorklet(state);
+      if (state.peers.get(peer.id) !== peer || peer.stream !== stream || peer.soft) return;
+      const source = state.context.createMediaStreamSource(stream);
+      const node = new AudioWorkletNode(state.context, 'sedir-voice', {
+        channelCount: 1, channelCountMode: 'explicit', outputChannelCount: [1], processorOptions: { role: 'listen' },
+      });
+      const destination = state.context.createMediaStreamDestination();
+      destination.channelCount = 1;
+      source.connect(node).connect(destination);
+      const pump = new Audio();
+      pump.muted = true;
+      pump.srcObject = stream;
+      void pump.play().catch(() => {});
+      peer.soft = { source, node, pump, stream: destination.stream };
+    } catch (error) { console.warn('Gelen ses yumuşatılamadı.', error); }
+  } else if (!soft) dropSoft(peer);
+  const wanted = peer.soft?.stream ?? stream;
+  if (peer.audio.srcObject === wanted) return;
+  peer.audio.srcObject = wanted;
+  startPlayback(state, peer.audio);
+}
+
+function dropSoft(peer) {
+  if (!peer.soft) return;
+  peer.soft.source.disconnect();
+  peer.soft.node.disconnect();
+  peer.soft.pump.srcObject = null;
+  peer.soft = null;
+}
+
 function voiceTrack(state) {
+  if (myself(state)?.silenced) return null;
   return state.voice && state.context.state === 'running' ? state.voice.track : state.stream?.getAudioTracks()[0] ?? null;
 }
 
@@ -187,17 +254,23 @@ function setSpeaking(row, speaking) {
 
 function personDetail(row) {
   const { person } = row;
+  const quiet = session?.quiet.has(person.id);
   row.detail.textContent = [
+    person.silenced && 'herkes için susturuldu',
+    quiet && 'sende sessiz',
     person.screen && 'yayında',
     person.music && 'dosya çalıyor',
-    person.muted ? 'mikrofon kapalı' : row.speaking && 'konuşuyor',
-  ].filter(Boolean).join(', ');
+    !person.silenced && (person.muted ? 'mikrofon kapalı' : row.speaking && 'konuşuyor'),
+  ].filter(Boolean).join(', ') || 'dinliyor';
+  const sign = person.silenced ? 'ban' : quiet ? 'volume-off' : person.muted ? 'mic-off' : 'mic';
+  row.sign.querySelector('use').setAttribute('href', '#i-' + sign);
+  row.sign.classList.toggle('kapali', sign !== 'mic');
 }
 
 function updateMeters(state) {
   for (const [id, row] of state.rows) {
     const meter = id === state.id ? state.localMeter : state.peers.get(id)?.meter;
-    if (!meter || row.person.muted || (id !== state.id && state.deaf)) {
+    if (!meter || row.person.muted || row.person.silenced || (id !== state.id && state.deaf)) {
       setSpeaking(row, false);
       continue;
     }
@@ -210,53 +283,87 @@ function updateMeters(state) {
   }
 }
 
+function drawIcon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'ikon');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.append(document.createElementNS('http://www.w3.org/2000/svg', 'use'));
+  svg.firstChild.setAttribute('href', '#i-' + name);
+  return svg;
+}
+
+// Kişiye basınca ses düzeyi ve susturma menüsü açılır. Kendi satırın yalnızca bilgi gösterir.
 function personRow(state, person) {
   const node = document.createElement('li');
   node.className = 'kisi';
+  const own = person.id === state.id;
+  const body = document.createElement(own ? 'div' : 'button');
+  body.className = 'kisi-govde';
   const seat = document.createElement('span');
   seat.className = 'minder renk-' + person.seat;
   seat.setAttribute('aria-hidden', 'true');
   seat.textContent = initial(person.name);
+  const text = document.createElement('span');
+  text.className = 'kisi-yazi';
   const name = document.createElement('strong');
-  name.textContent = person.name + (person.id === state.id ? ' (sen)' : '');
+  name.textContent = person.name + (own ? ' (sen)' : '');
   const detail = document.createElement('small');
-  node.append(seat, name, detail);
-  if (person.id !== state.id) {
-    const volume = document.createElement('input');
-    volume.type = 'range';
-    volume.min = '0';
-    volume.max = '100';
-    volume.value = String(Math.round((state.volumes.get(person.id) ?? 1) * 100));
-    volume.title = 'Ses seviyesi, yalnızca sende';
-    volume.setAttribute('aria-label', person.name + ' ses seviyesi');
-    volume.addEventListener('input', () => {
-      const level = Number(volume.value) / 100;
-      state.volumes.set(person.id, level);
-      const peer = state.peers.get(person.id);
-      if (peer) peer.audio.volume = level;
-    });
-    node.append(volume);
+  text.append(name, detail);
+  const sign = drawIcon('mic');
+  body.append(seat, text, sign);
+  if (!own) {
+    body.type = 'button';
+    body.title = person.name + ' için ses ve susturma';
+    body.setAttribute('aria-haspopup', 'true');
+    body.addEventListener('click', () => openMenu(person.id, body));
   }
-  return { node, detail, person, speaking: false };
+  node.append(body);
+  return { node, detail, sign, person, speaking: false };
 }
 
-function emptySeat() {
-  const node = document.createElement('li');
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'bos-minder';
-  button.title = 'Davet bağlantısını kopyala';
-  button.setAttribute('aria-label', 'Boş yer, davet bağlantısını kopyala');
-  const seat = document.createElement('span');
-  seat.className = 'minder';
-  seat.textContent = '+';
-  const text = document.createElement('span');
-  text.textContent = 'Boş yer';
-  button.append(seat, text);
-  button.addEventListener('click', () => void copyInvite());
-  node.append(button);
-  return node;
+let menuId = null;
+function openMenu(id, anchor) {
+  menuId = id;
+  renderMenu();
+  el.personMenu.showPopover();
+  const from = anchor.getBoundingClientRect();
+  const box = el.personMenu.getBoundingClientRect();
+  const beside = innerWidth >= 1100;
+  el.personMenu.style.left = Math.max(8, Math.min(beside ? from.right + 8 : from.left, innerWidth - box.width - 8)) + 'px';
+  el.personMenu.style.top = Math.max(8, Math.min(beside ? from.top : from.bottom + 8, innerHeight - box.height - 8)) + 'px';
 }
+
+function renderMenu() {
+  const person = session?.people.find(each => each.id === menuId);
+  if (!person) {
+    if (el.personMenu.matches(':popover-open')) el.personMenu.hidePopover();
+    return;
+  }
+  el.menuName.textContent = person.name;
+  el.menuVolume.value = String(Math.round((session.volumes.get(person.id) ?? 1) * 100));
+  el.menuVolume.setAttribute('aria-label', person.name + ' ses seviyesi');
+  const quiet = session.quiet.has(person.id);
+  setButton(el.menuQuiet, quiet ? 'volume' : 'volume-off', quiet ? 'Bende sesini aç' : 'Yalnızca bende sustur');
+  setButton(el.menuSilence, person.silenced ? 'mic' : 'ban', person.silenced ? 'Herkes için sesini aç' : 'Herkes için sustur');
+}
+el.menuVolume.addEventListener('input', () => {
+  if (!session) return;
+  const level = Number(el.menuVolume.value) / 100;
+  session.volumes.set(menuId, level);
+  const peer = session.peers.get(menuId);
+  if (peer) peer.audio.volume = level;
+});
+el.menuQuiet.addEventListener('click', () => {
+  if (!session) return;
+  if (!session.quiet.delete(menuId)) session.quiet.add(menuId);
+  applyMutes(session);
+  renderPeople(session, session.people);
+});
+el.menuSilence.addEventListener('click', () => {
+  const person = session?.people.find(each => each.id === menuId);
+  if (person) void silence(person.id, !person.silenced);
+});
+el.unsilence.addEventListener('click', () => { if (session) void silence(session.id, false); });
 
 function renderPeople(state, people) {
   const ids = new Set(people.map(person => person.id));
@@ -271,20 +378,18 @@ function renderPeople(state, people) {
     if (!row) {
       row = personRow(state, person);
       state.rows.set(person.id, row);
-      el.people.insertBefore(row.node, el.people.querySelector('li:not(.kisi)'));
+      el.people.append(row.node);
     }
     row.person = person;
-    row.node.classList.toggle('sessiz', person.muted);
+    row.node.classList.toggle('sessiz', person.muted || Boolean(person.silenced));
     personDetail(row);
   }
-  const empty = [...el.people.querySelectorAll('li:not(.kisi)')];
-  const needed = state.capacity - people.length;
-  for (const node of empty.slice(needed)) node.remove();
-  for (let i = empty.length; i < needed; i++) el.people.append(emptySeat());
+  if (menuId) renderMenu();
   el.count.textContent = people.length + '/' + state.capacity;
 }
 
 function closePeer(peer) {
+  dropSoft(peer);
   peer.meter?.source.disconnect();
   peer.pc.close();
   peer.audio.srcObject = null;
@@ -359,7 +464,8 @@ function hides(state, id, kind) {
 
 function applyMutes(state) {
   for (const peer of state.peers.values()) {
-    peer.audio.muted = state.deaf;
+    const person = state.people.find(each => each.id === peer.id);
+    peer.audio.muted = state.deaf || Boolean(person?.silenced) || state.quiet.has(peer.id);
     peer.music.muted = state.deaf || state.hidden.music;
     peer.screenAudio.muted = state.deaf || state.hidden.screen;
   }
@@ -415,7 +521,7 @@ function addPeer(state, id) {
   const screenAudio = createAudio(state, streamLevel());
   const peer = {
     id, pc, audio, music, screenAudio, grouped: false, slowFor: 0, initiator: state.id < id, screenStream: null,
-    sending: Promise.resolve(), work: Promise.resolve(), pending: [], meter: null, problem: false,
+    sending: Promise.resolve(), work: Promise.resolve(), pending: [], meter: null, stream: null, soft: null, problem: false,
   };
   state.peers.set(id, peer);
   pc.onicecandidate = ({ candidate }) => {
@@ -442,10 +548,11 @@ function addPeer(state, id) {
       screenAudio.srcObject = stream;
       startPlayback(state, screenAudio);
     } else if (position === 0) {
-      audio.srcObject = stream;
+      dropSoft(peer);
+      peer.stream = stream;
       peer.meter?.source.disconnect();
       peer.meter = audioMeter(state, stream);
-      startPlayback(state, audio);
+      void routeVoice(state, peer);
     }
   };
   if (peer.initiator) {
@@ -634,6 +741,7 @@ async function syncRoom(state) {
         }
         const hideKey = people => people.map(({ id, hide }) => id + hide.screen + hide.music).join();
         const hideChanged = hideKey(state.people) !== hideKey(result.people);
+        const wasSilenced = Boolean(myself(state)?.silenced);
         state.people = result.people;
         const self = state.people.find(person => person.id === state.id);
         if (self && !state.hideBusy) state.hidden = self.hide;
@@ -642,7 +750,8 @@ async function syncRoom(state) {
         video.update(result.watch);
         okey.update(result.okey, state.clockOffset);
         refreshMedia(state);
-        if (hideChanged && (state.screenStream || state.musicSource)) void syncAllTracks(state);
+        updateControls(state);
+        if ((hideChanged && (state.screenStream || state.musicSource)) || wasSilenced !== Boolean(myself(state)?.silenced)) void syncAllTracks(state);
         revision = result.revision;
       }
       for (const message of result.signals) {
@@ -685,7 +794,13 @@ function updateControls(state) {
   const muted = !state.stream || state.muted;
   setButton(el.mic, muted ? 'mic-off' : 'mic', muted ? 'Mikrofonu aç' : 'Mikrofonu kapat');
   setButton(el.sound, state.deaf ? 'sound-off' : 'sound', state.deaf ? 'Sesi aç' : 'Sesi kapat');
-  el.mic.classList.toggle('kapali', muted);
+  const silencer = myself(state)?.silenced;
+  el.silenced.hidden = !silencer;
+  if (silencer) {
+    el.silenced.querySelector('span').textContent = silencer === el.name.value.trim() ? 'Kendini herkes için susturdun.' : silencer + ' seni herkes için susturdu.';
+    setButton(el.mic, 'ban', 'Susturuldun, sesini aç');
+  }
+  el.mic.classList.toggle('kapali', muted || Boolean(silencer));
   el.sound.classList.toggle('kapali', state.deaf);
 }
 
@@ -710,12 +825,12 @@ async function enter(withMic) {
   try {
     const Context = window.AudioContext || window.webkitAudioContext;
     if (Context) {
-      context = new Context();
+      context = new Context({ sampleRate: 48_000 });
       void context.resume().catch(() => {});
     }
     if (withMic) {
       try {
-        stream = await navigator.mediaDevices.getUserMedia(audioConstraints);
+        stream = await navigator.mediaDevices.getUserMedia(audioConstraints());
       } catch (err) {
         throw new Error(micError(err));
       }
@@ -724,14 +839,18 @@ async function enter(withMic) {
     const access = await api('join', { name: el.name.value, room: inviteId(), muted: !stream }, AbortSignal.timeout(70_000));
     const state = {
       ...access, name: el.name.value.trim(), context, stream, muted: !stream, deaf: false, offline: false,
-      rows: new Map(), peers: new Map(), volumes: new Map(), people: [], capacity: 6, abort: new AbortController(), iceServers: stun,
+      rows: new Map(), peers: new Map(), volumes: new Map(), quiet: new Set(), people: [], capacity: 6, abort: new AbortController(), iceServers: stun,
       hidden: { screen: false, music: false }, hideBusy: false, view: null, sources: [], fresh: new Set(), clockOffset: 0,
     };
     session = state;
     state.localMeter = audioMeter(state, stream);
     await prepareVoice(state);
     if (!isActive(state)) return;
-    context?.addEventListener('statechange', () => { if (isActive(state)) void syncAllTracks(state); });
+    context?.addEventListener('statechange', () => { 
+      if (!isActive(state)) return;
+      void syncAllTracks(state);
+      for (const peer of state.peers.values()) void routeVoice(state, peer);
+    });
     state.meterTimer = setInterval(() => updateMeters(state), 100);
     history.replaceState(null, '', roomUrl(state.room));
     try { localStorage.setItem('sedir-name', el.name.value.trim()); } catch {}
@@ -739,7 +858,6 @@ async function enter(withMic) {
     el.room.hidden = false;
     el.manualInvite.hidden = true;
     el.roomNote.textContent = '';
-    el.invite.textContent = 'Davet et';
     updateControls(state);
     el.musicFile.value = '';
     el.youtubeUrl.value = '';
@@ -835,8 +953,10 @@ function renderStage(state) {
   el.stageTabs.hidden = sources.length < 2;
   el.okeyPanel.hidden = view !== 'okey';
   el.room.classList.toggle('oyunda', view === 'okey');
-  el.okeyOpen.textContent = !okey.active ? '101 Okey' : view === 'okey' ? 'Masayı gizle' : okey.myTurn ? '101: sıra sende' : '101 masası';
-  el.okeyOpen.classList.toggle('ana', okey.myTurn && view !== 'okey');
+  setButton(el.okeyOpen, 'okey', !okey.active ? '101 Okey oyna' : view === 'okey' ? '101 masasını gizle' : okey.myTurn ? '101 masası, sıra sende' : '101 masasını göster');
+  el.okeyOpen.setAttribute('aria-pressed', String(view === 'okey'));
+  el.okeyOpen.classList.toggle('dikkat', okey.myTurn && view !== 'okey');
+  el.videoOpen.setAttribute('aria-pressed', String(view === 'video'));
   el.paneOkey.hidden = view !== 'okey';
   if (view !== 'okey' && el.room.dataset.pane === 'okey') showPane('chat');
   const names = { okey: okey.myTurn && view !== 'okey' ? '101, sıra sende' : '101 Okey', screen: 'Yayın, ' + (state.screenStream ? 'sen' : screenOwner?.name ?? ''), video: 'Video' };
@@ -1094,6 +1214,17 @@ el.linkForm.addEventListener('submit', async event => {
   if (!error) el.youtubeUrl.value = '';
 });
 
+// Yan bölüm gizlenince perdeye ve 101 masasına yer açılır.
+function setSide(open) {
+  el.room.classList.toggle('yan-kapali', !open);
+  const label = open ? 'Sohbeti gizle' : 'Sohbeti göster';
+  el.sideToggle.title = label;
+  el.sideToggle.setAttribute('aria-label', label);
+  try { localStorage.setItem('sedir-yan', open ? 'acik' : 'kapali'); } catch {}
+  if (open && el.room.dataset.pane === 'chat') chat.opened();
+}
+el.sideToggle.addEventListener('click', () => setSide(el.room.classList.contains('yan-kapali')));
+
 function showPane(pane) {
   el.room.dataset.pane = pane;
   el.paneChat.setAttribute('aria-pressed', String(pane === 'chat'));
@@ -1122,7 +1253,9 @@ el.reopen.addEventListener('click', () => {
   if (session.view === 'screen') void setHidden(session, 'screen', false);
   else video.setHidden(false);
 });
-el.emptyVideo.addEventListener('click', () => {
+for (const button of [el.emptyVideo, el.videoOpen]) button.addEventListener('click', () => {
+  if (button === el.videoOpen && session?.sources.includes('video')) showView('video');
+  setSide(true);
   showPane('queue');
   el.youtubeUrl.focus();
 });
@@ -1154,6 +1287,12 @@ setInterval(() => {
 
 el.streamSettings.addEventListener('submit', event => event.preventDefault());
 el.streamSettings.addEventListener('change', event => {
+  if (event.target.name === 'noise' || event.target === el.soften) {
+    sound.noise = new FormData(el.streamSettings).get('noise');
+    sound.soften = el.soften.checked;
+    void applySound();
+    return;
+  }
   const { height, fps } = streamChoice();
   try { localStorage.setItem('sedir-yayin', JSON.stringify({ height, fps, sound: el.sendSound.checked })); } catch {}
   if (!session?.screenStream) return;
@@ -1209,8 +1348,9 @@ async function copyInvite() {
   try {
     await navigator.clipboard.writeText(url);
     if (!isActive(state)) return;
-    el.invite.textContent = 'Bağlantı kopyalandı';
-    setTimeout(() => { el.invite.textContent = 'Davet et'; }, 2500);
+    const text = el.invite.querySelector('span');
+    text.textContent = 'Bağlantı kopyalandı';
+    setTimeout(() => { text.textContent = 'Davet et'; }, 2500);
   } catch {
     if (!isActive(state)) return;
     el.manualInvite.hidden = false;
@@ -1236,6 +1376,39 @@ el.sound.addEventListener('click', () => {
   el.roomNote.textContent = '';
   updateControls(state);
 });
+async function openMic(state) {
+  const stream = await navigator.mediaDevices.getUserMedia(audioConstraints());
+  if (!isActive(state)) {
+    stream.getTracks().forEach(item => item.stop());
+    return;
+  }
+  state.stream?.getTracks().forEach(item => item.stop());
+  state.stream = stream;
+  stream.getAudioTracks()[0].enabled = !state.muted;
+  state.localMeter?.source.disconnect();
+  state.localMeter = audioMeter(state, stream);
+  await prepareVoice(state);
+  await syncAllTracks(state);
+}
+
+// Ayar değişince mikrofon yeni süzgeçle yeniden açılır; kapalı mikrofon kapalı kalır.
+async function applySound() {
+  try { localStorage.setItem('sedir-ses', JSON.stringify(sound)); } catch {}
+  const state = session;
+  if (!state) return;
+  for (const peer of state.peers.values()) void routeVoice(state, peer);
+  if (state.stream?.getAudioTracks()[0]?.readyState !== 'live') return;
+  try { await openMic(state); }
+  catch (error) { if (isActive(state)) el.roomNote.textContent = micError(error); }
+}
+
+async function silence(id, silenced) {
+  const state = session;
+  if (!state) return;
+  try { await call(state, 'silence', { id, silenced }); }
+  catch (error) { if (isActive(state)) el.roomNote.textContent = error.message; }
+}
+
 el.mic.addEventListener('click', async () => {
   const state = session;
   if (!state) return;
@@ -1244,22 +1417,15 @@ el.mic.addEventListener('click', async () => {
   try {
     let track = state.stream?.getAudioTracks()[0];
     if (!track || track.readyState === 'ended') {
-      const stream = await navigator.mediaDevices.getUserMedia(audioConstraints);
-      if (!isActive(state)) {
-        stream.getTracks().forEach(item => item.stop());
-        return;
-      }
-      state.stream?.getTracks().forEach(item => item.stop());
-      state.stream = stream;
-      state.localMeter?.source.disconnect();
-      state.localMeter = audioMeter(state, stream);
-      track = stream.getAudioTracks()[0];
       state.muted = true;
-      await prepareVoice(state);
-      await syncAllTracks(state);
+      await openMic(state);
+      track = state.stream?.getAudioTracks()[0];
     }
     if (!isActive(state)) return;
-    state.muted = !state.muted;
+    // Susturulan kişi mikrofona basınca sesini herkese yeniden açar.
+    const silenced = Boolean(myself(state)?.silenced);
+    if (silenced) await call(state, 'silence', { id: state.id, silenced: false });
+    state.muted = silenced ? false : !state.muted;
     track.enabled = !state.muted;
     updateControls(state);
     await call(state, 'mute', { muted: state.muted });
@@ -1286,6 +1452,9 @@ el.retry.addEventListener('click', () => {
 try { el.name.value = localStorage.getItem('sedir-name') ?? localStorage.getItem('ses-odasi-name') ?? ''; } catch {}
 try {
   const saved = JSON.parse(localStorage.getItem('sedir-yayin') ?? '{}');
+  el.streamSettings.querySelector(`[name="noise"][value="${sound.noise}"]`).checked = true;
+  el.soften.checked = sound.soften;
+  if (localStorage.getItem('sedir-yan') === 'kapali') setSide(false);
   for (const name of ['height', 'fps']) {
     const option = el.streamSettings.querySelector(`[name="${name}"][value="${Number(saved[name])}"]`);
     if (option) option.checked = true;
