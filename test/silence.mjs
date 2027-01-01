@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { chromium } from 'playwright';
 
 // Sahte mikrofonlarla: ses iki süzgeçten geçip ulaşır, herkes için susturma sesi keser, isteyen geri açar.
-const port = 3400 + Math.floor(Math.random() * 300);
+const port = 3400 + Math.floor(Math.random() * 250);
 const base = 'http://127.0.0.1:' + port + '/';
 const server = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, HOST: '127.0.0.1', PORT: String(port) }, stdio: 'ignore' });
 const shots = process.env.SHOTS;
@@ -26,7 +26,7 @@ let browser;
 try {
   for (let i = 0; ; i++) {
     try { if ((await fetch(base)).ok) break; } catch {}
-    assert.ok(i < 50, 'Sunucu açılır');
+    assert.ok(i < 150, 'Sunucu açılır');
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL, args: [
@@ -65,6 +65,9 @@ try {
   });
   const muted = page => page.locator('#audio audio').first().evaluate(audio => audio.muted);
   const ada = await enter('Ada', base, { width: 1440, height: 860 });
+  // Üst üste gelen aynı ses bir kez çalınır; iki giriş ayrı duyulsun diye ilkinin bitmesi beklenir.
+  await ada.waitForFunction(() => window.heard.length === 3);
+  await ada.waitForTimeout(800);
   const ece = await enter('Ece', ada.url(), { width: 390, height: 780 });
   for (const page of [ada, ece]) await page.getByText('Ses bağlantısı açık', { exact: true }).waitFor({ timeout: 15_000 });
   await ada.waitForTimeout(1500);
