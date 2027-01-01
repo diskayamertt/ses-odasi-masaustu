@@ -60,3 +60,9 @@ Yerelde Node.js ve npm ile `desktop` klasöründe `npm install` çalıştır.
 Uygun mimaride resmi Cloudflare `cloudflared` aracını `desktop/tools` içine
 `cloudflared.exe` veya `cloudflared` adıyla koy. `npm start` geliştirme
 penceresini açar. Paketlemek için `npm run dist` çalıştır.
+
+## 101 Okey
+
+Odanın üstündeki **101 Okey** masayı kurar. Dört yer vardır; boş yerlere bot oturur.
+Katlamalı ya da katlamasız ve 1–11 el seçilir. Oyundan çıkanın ya da 75 saniyede
+oynamayanın yerine bot oynar; **Oyuna dön** ile yerini geri alır. Kurallar masada yazar.

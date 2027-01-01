@@ -12,7 +12,7 @@ const publicHost = (() => {
 // Oyun sesi işlenmeden gitsin; odadaki konuşmalar yayına geri karışmasın.
 const streamAudio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, restrictOwnAudio: true };
 const stun = [{ urls: 'stun:stun.cloudflare.com:3478' }];
-const audioConstraints = { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } };
+const audioConstraints = { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false } };
 let session = null;
 let joining = false;
 
@@ -45,6 +45,32 @@ const video = createVideoRoom({
     try { await call(state, 'watch', payload); } catch (error) { if (isActive(state)) el.roomNote.textContent = error.message; }
   },
 });
+
+const okey = createOkey({
+  el,
+  onChange: () => { if (session) renderStage(session); },
+  send: async payload => {
+    const state = session;
+    if (!state) return 'Oda kapalı.';
+    try { await call(state, 'okey', payload); } catch (error) { return error.message; }
+  },
+});
+
+async function toggleOkey() {
+  const state = session;
+  if (!state) return;
+  if (state.okeyHidden || !okey.active || state.view !== 'okey') {
+    state.okeyHidden = false;
+    state.view = 'okey';
+    if (!okey.active && !await okey.open()) return;
+    if (isMobile.matches) showPane('okey');
+  } else {
+    // Masa arkada sürer; düğme yeniden açar.
+    state.okeyHidden = true;
+    state.view = null;
+  }
+  if (isActive(state)) renderStage(state);
+}
 
 async function addVideo(url) {
   const state = session;
@@ -121,6 +147,35 @@ function audioMeter(state, stream) {
   } catch {
     return null;
   }
+}
+
+// Mikrofonu voice.js'ten geçirir. İşlemci açılamazsa ham ses gider, kimse sessiz kalmaz.
+async function prepareVoice(state) {
+  const { context, stream } = state;
+  state.voice?.source.disconnect();
+  state.voice?.node.disconnect();
+  state.voice = null;
+  if (!context?.audioWorklet || !stream) return;
+  try {
+    state.worklet ??= context.audioWorklet.addModule('/voice.js');
+    await state.worklet;
+    if (!isActive(state) || state.stream !== stream) return;
+    const source = context.createMediaStreamSource(stream);
+    const node = new AudioWorkletNode(context, 'sedir-voice', { channelCount: 1, channelCountMode: 'explicit', outputChannelCount: [1] });
+    const destination = context.createMediaStreamDestination();
+    destination.channelCount = 1;
+    source.connect(node).connect(destination);
+    node.port.onmessage = () => {
+      if (!isActive(state) || state.clipped) return;
+      state.clipped = true;
+      el.roomNote.textContent = 'Mikrofonun bağırınca tavana vuruyor. Bilgisayarının ses ayarlarından mikrofon giriş düzeyini biraz düşür.';
+    };
+    state.voice = { source, node, track: destination.stream.getAudioTracks()[0] };
+  } catch (error) { console.warn('Ses dengeleme açılamadı.', error); }
+}
+
+function voiceTrack(state) {
+  return state.voice && state.context.state === 'running' ? state.voice.track : state.stream?.getAudioTracks()[0] ?? null;
 }
 
 function setSpeaking(row, speaking) {
@@ -240,10 +295,11 @@ function closePeer(peer) {
   peer.screenAudio.remove();
 }
 
-// Dosya ve yayın sesi (3. ve 4. bölüm) konuşma için ayarlı tek kanal yerine stereo gitsin.
+// Dosya ve yayın sesi (3. ve 4. bölüm) stereo gitsin; konuşma (1. bölüm) tek kanal ama yüksek kalitede.
 function stereo(sdp) {
-  return sdp.split(/(?=^m=)/m).map((section, index) => index < 3 ? section :
-    section.replace(/^(a=rtpmap:(\d+) opus[^]*?a=fmtp:\2 [^\r\n]*)/m, '$1;stereo=1;sprop-stereo=1;maxaveragebitrate=192000')).join('');
+  return sdp.split(/(?=^m=)/m).map((section, index) => index === 0 || index === 2 ? section :
+    section.replace(/^(a=rtpmap:(\d+) opus[^]*?a=fmtp:\2 [^\r\n]*)/m,
+      index === 1 ? '$1;maxaveragebitrate=64000' : '$1;stereo=1;sprop-stereo=1;maxaveragebitrate=192000')).join('');
 }
 
 function outgoing(state, peer, data) {
@@ -340,7 +396,7 @@ async function syncOutgoingTracks(state, peer) {
     peer.grouped = true;
   }
   await Promise.all([
-    voice.sender.replaceTrack(state.stream?.getAudioTracks()[0] ?? null),
+    voice.sender.replaceTrack(voiceTrack(state)),
     video.sender.replaceTrack(hides(state, peer.id, 'screen') ? null : state.screenStream?.getVideoTracks()[0] ?? null),
     music.sender.replaceTrack(hides(state, peer.id, 'music') ? null : state.musicSource?.track ?? null),
     screenAudio.sender.replaceTrack(hides(state, peer.id, 'screen') ? null : state.screenStream?.getAudioTracks()[0] ?? null),
@@ -537,6 +593,7 @@ async function rejoin(state) {
   if (access.epoch !== state.epoch) {
     chat.restart();
     video.reset();
+    okey.reset();
   }
   Object.assign(state, access, { people: [], hidden: { screen: false, music: false } });
   for (const [kind, source] of [['screen', state.screenStream], ['music', state.musicSource]]) {
@@ -583,6 +640,7 @@ async function syncRoom(state) {
         state.capacity = result.capacity;
         renderPeople(state, result.people);
         video.update(result.watch);
+        okey.update(result.okey, state.clockOffset);
         refreshMedia(state);
         if (hideChanged && (state.screenStream || state.musicSource)) void syncAllTracks(state);
         revision = result.revision;
@@ -671,6 +729,9 @@ async function enter(withMic) {
     };
     session = state;
     state.localMeter = audioMeter(state, stream);
+    await prepareVoice(state);
+    if (!isActive(state)) return;
+    context?.addEventListener('statechange', () => { if (isActive(state)) void syncAllTracks(state); });
     state.meterTimer = setInterval(() => updateMeters(state), 100);
     history.replaceState(null, '', roomUrl(state.room));
     try { localStorage.setItem('sedir-name', el.name.value.trim()); } catch {}
@@ -726,6 +787,7 @@ function exit(message = '', keepInvite = true) {
   leaveFullscreen();
   chat.reset();
   video.reset();
+  okey.reset();
   leaveRequest(state);
   clearInterval(state.meterTimer);
   for (const peer of state.peers.values()) closePeer(peer);
@@ -760,7 +822,7 @@ function setStageLive(live) {
 
 function renderStage(state) {
   const screenOwner = state.people.find(person => person.screen);
-  const sources = [(state.screenStream || screenOwner) && 'screen', video.current && 'video'].filter(Boolean);
+  const sources = [(state.screenStream || screenOwner) && 'screen', video.current && 'video', okey.active && !state.okeyHidden && 'okey'].filter(Boolean);
   for (const source of sources) {
     if (!state.sources.includes(source)) state.fresh.add(source);
   }
@@ -771,8 +833,14 @@ function renderStage(state) {
   const closed = { screen: state.hidden.screen && !state.screenStream, video: video.hidden };
   state.fresh.delete(view);
   el.stageTabs.hidden = sources.length < 2;
-  const names = { screen: 'Yayın, ' + (state.screenStream ? 'sen' : screenOwner?.name ?? ''), video: 'Video' };
-  for (const [source, tab] of [['screen', el.tabScreen], ['video', el.tabVideo]]) {
+  el.okeyPanel.hidden = view !== 'okey';
+  el.room.classList.toggle('oyunda', view === 'okey');
+  el.okeyOpen.textContent = !okey.active ? '101 Okey' : view === 'okey' ? 'Masayı gizle' : okey.myTurn ? '101: sıra sende' : '101 masası';
+  el.okeyOpen.classList.toggle('ana', okey.myTurn && view !== 'okey');
+  el.paneOkey.hidden = view !== 'okey';
+  if (view !== 'okey' && el.room.dataset.pane === 'okey') showPane('chat');
+  const names = { okey: okey.myTurn && view !== 'okey' ? '101, sıra sende' : '101 Okey', screen: 'Yayın, ' + (state.screenStream ? 'sen' : screenOwner?.name ?? ''), video: 'Video' };
+  for (const [source, tab] of [['screen', el.tabScreen], ['video', el.tabVideo], ['okey', el.tabOkey]]) {
     tab.textContent = names[source] + (closed[source] ? ' (kapalı)' : state.fresh.has(source) ? ' (yeni)' : '');
     tab.setAttribute('aria-pressed', String(view === source));
   }
@@ -1030,12 +1098,18 @@ function showPane(pane) {
   el.room.dataset.pane = pane;
   el.paneChat.setAttribute('aria-pressed', String(pane === 'chat'));
   el.paneQueue.setAttribute('aria-pressed', String(pane === 'queue'));
+  el.paneOkey.setAttribute('aria-pressed', String(pane === 'okey'));
   if (pane === 'chat') chat.opened();
 }
 el.paneChat.addEventListener('click', () => showPane('chat'));
 el.paneQueue.addEventListener('click', () => showPane('queue'));
 el.tabScreen.addEventListener('click', () => showView('screen'));
 el.tabVideo.addEventListener('click', () => showView('video'));
+el.tabOkey.addEventListener('click', () => showView('okey'));
+el.paneOkey.addEventListener('click', () => showPane('okey'));
+el.okeyOpen.addEventListener('click', () => void toggleOkey());
+el.emptyOkey.addEventListener('click', () => void toggleOkey());
+el.okeyFull.addEventListener('click', () => void toggleFullscreen());
 el.hideScreen.addEventListener('click', () => { if (session) void setHidden(session, 'screen', true); });
 el.hideMusic.addEventListener('click', () => { if (session) void setHidden(session, 'music', !session.hidden.music); });
 el.hideVideo.addEventListener('click', () => {
@@ -1069,7 +1143,7 @@ for (const name of ['pointermove', 'pointerdown', 'focusin']) el.stage.addEventL
 document.addEventListener('keydown', event => {
   if (!session || event.ctrlKey || event.metaKey || event.altKey) return;
   if (event.key === 'Escape' && el.stage.classList.contains('dolu')) leaveFullscreen();
-  if (event.key.toLowerCase() === 'f' && !event.repeat && (!el.screenPanel.hidden || !el.videoPanel.hidden) &&
+  if (event.key.toLowerCase() === 'f' && !event.repeat && (!el.screenPanel.hidden || !el.videoPanel.hidden || !el.okeyPanel.hidden) &&
       !event.target.closest('input, textarea')) void toggleFullscreen();
 });
 setInterval(() => {
@@ -1181,6 +1255,7 @@ el.mic.addEventListener('click', async () => {
       state.localMeter = audioMeter(state, stream);
       track = stream.getAudioTracks()[0];
       state.muted = true;
+      await prepareVoice(state);
       await syncAllTracks(state);
     }
     if (!isActive(state)) return;

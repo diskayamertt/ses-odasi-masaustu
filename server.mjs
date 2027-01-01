@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { createTable } from './okey.mjs';
 
 const limit = 6;
 const hostOnly = process.env.ROOM_HOST_ONLY === '1';
@@ -19,6 +20,9 @@ for (const [route, file, type] of [
   ['/app.js', 'app.js', 'text/javascript'],
   ['/video.js', 'video.js', 'text/javascript'],
   ['/chat.js', 'chat.js', 'text/javascript'],
+  ['/okey.js', 'okey.js', 'text/javascript'],
+  ['/voice.js', 'voice.js', 'text/javascript'],
+  ['/okey-rules.mjs', 'okey-rules.mjs', 'text/javascript'],
 ]) {
   assets.set(route, { body: await readFile(new URL('./public/' + file, import.meta.url)), type });
 }
@@ -79,6 +83,7 @@ function snapshot(member, chatCursor) {
     people: [...room.members.values()].map(({ id, name, seat, muted, screen, screenSince, music, hide }) =>
       ({ id, name, seat, muted, screen, screenSince, music, hide })),
     watch: watchState(room),
+    okey: room.okey?.view(member.id) ?? null,
     messages: room.messages.filter(message => message.id > chatCursor),
     revision: room.revision,
     capacity: limit,
@@ -100,8 +105,12 @@ function remove(member) {
   sessions.delete(member.token);
   room.members.delete(member.id);
   member.poll?.finish(true);
+  room.okey?.leave(member);
   if (room.members.size) notify(room);
-  else rooms.delete(room.id);
+  else {
+    room.okey?.close();
+    rooms.delete(room.id);
+  }
 }
 
 setInterval(() => {
@@ -131,7 +140,7 @@ function isOwnRoom(id) {
 }
 
 function openRoom(id) {
-  const room = { id, epoch: randomBytes(6).toString('hex'), revision: 0, members: new Map(), messages: [], messageId: 0, entryId: 0,
+  const room = { id, epoch: randomBytes(6).toString('hex'), revision: 0, members: new Map(), messages: [], messageId: 0, entryId: 0, okey: null,
     watch: { current: null, playing: false, position: 0, at: 0, version: 0, queue: [] } };
   rooms.set(id, room);
   return room;
@@ -158,6 +167,7 @@ function join(req, body) {
   if (previous?.room === room) {
     sessions.delete(previous.token);
     room.members.delete(previous.id);
+    room.okey?.leave(previous);
     previous.poll?.finish(true);
   }
   const taken = new Set([...room.members.values()].map(member => member.seat));
@@ -169,6 +179,7 @@ function join(req, body) {
   };
   room.members.set(member.id, member);
   sessions.set(member.token, member);
+  room.okey?.restore(member, body.previous);
   notify(room);
   return { id: member.id, token: member.token, room: room.id, epoch: room.epoch };
 }
@@ -272,6 +283,24 @@ function controlWatch(member, body) {
   notify(room);
 }
 
+function controlOkey(member, body) {
+  const { room } = member;
+  throttle(member, 'okey', 40, 5_000, 'Çok hızlı. Biraz bekle.');
+  if (body.action === 'open') {
+    if (room.okey) return;
+    room.okey = createTable({ onChange: () => notify(room) });
+    addMessage(member, '101 Okey masası kurdu.', true);
+    room.okey.act(member, { action: 'sit', seat: 0 });
+  } else if (!room.okey) throw error(409, 'Masa kapanmış.');
+  else if (body.action === 'close') {
+    if (!room.okey.isIdle() && !room.okey.hasPlayer(member.id)) throw error(409, 'Oyun sürerken masayı yalnızca oynayanlar kapatabilir.');
+    room.okey.close();
+    room.okey = null;
+    addMessage(member, '101 Okey masasını kapattı.', true);
+    notify(room);
+  } else room.okey.act(member, body);
+}
+
 function sendMessage(member, value) {
   const text = typeof value === 'string' ? value.replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, '').trim() : '';
   if (!text || text.length > 1000) throw error(400, '1–1000 karakterlik bir mesaj yaz.');
@@ -353,6 +382,7 @@ const server = createServer(async (req, res) => {
     else if (path === '/api/signal') signal(member, body);
     else if (path === '/api/watch') controlWatch(member, body);
     else if (path === '/api/chat') sendMessage(member, body.text);
+    else if (path === '/api/okey') controlOkey(member, body);
     else if (path === '/api/media') {
       if (!['screen', 'music'].includes(body.kind) || typeof body.active !== 'boolean') {
         throw error(400, 'Geçersiz medya durumu.');

@@ -8,6 +8,8 @@
   <link rel="stylesheet" href="/style.css">
   <script defer src="/video.js"></script>
   <script defer src="/chat.js"></script>
+  <script type="module" src="/okey-rules.mjs"></script>
+  <script defer src="/okey.js"></script>
   <script defer src="/app.js"></script>
 </head>
 <body>
@@ -67,6 +69,7 @@
       <header class="ust">
         <p class="durum"><span class="nokta" id="status-dot"></span><span id="status" aria-live="polite"></span></p>
         <button id="retry" type="button" hidden>Bağlantıyı yenile</button>
+        <button id="okey-open" type="button">101 Okey</button>
         <button id="invite" type="button">Davet et</button>
         <div id="manual-invite" hidden><label for="invite-url">Davet bağlantısı</label><input id="invite-url" readonly></div>
         <p id="room-note" class="uyari" role="status"></p>
@@ -76,10 +79,11 @@
         <div id="stage-tabs" class="sekmeler" role="group" aria-label="Perdede ne görünsün" hidden>
           <button id="tab-screen" type="button"></button>
           <button id="tab-video" type="button"></button>
+          <button id="tab-okey" type="button"></button>
         </div>
         <div id="screen-empty" class="perde-bos">
-          <p>Perde boş. Ekranını yayınla ya da bir video aç.</p>
-          <div><button id="empty-screen" type="button"><svg class="ikon" aria-hidden="true"><use href="#i-screen"/></svg><span>Yayın başlat</span></button><button id="empty-video" type="button"><svg class="ikon" aria-hidden="true"><use href="#i-play"/></svg><span>Video aç</span></button></div>
+          <p>Perde boş. Ekranını yayınla, video aç ya da 101 oyna.</p>
+          <div><button id="empty-screen" type="button"><svg class="ikon" aria-hidden="true"><use href="#i-screen"/></svg><span>Yayın başlat</span></button><button id="empty-video" type="button"><svg class="ikon" aria-hidden="true"><use href="#i-play"/></svg><span>Video aç</span></button><button id="empty-okey" type="button"><span>101 oyna</span></button></div>
         </div>
         <div id="stage-closed" class="perde-bos" hidden>
           <p id="closed-text"></p>
@@ -125,6 +129,77 @@
             </div>
           </div>
         </div>
+        <div id="okey-panel" class="okey" hidden>
+          <div id="okey-lobby" class="okey-lobi">
+            <h2>101 Okey <small>Dört kişilik masa</small></h2>
+            <ul id="okey-places" class="okey-yerler" aria-label="Yerler"></ul>
+            <form id="okey-settings" class="okey-ayar">
+              <fieldset><legend>Açış sınırı</legend><label><input type="radio" name="folding" value="true" checked><span>Katlamalı</span></label><label><input type="radio" name="folding" value="false"><span>Katlamasız</span></label></fieldset>
+              <fieldset><legend>El sayısı</legend><label><input type="radio" name="hands" value="1"><span>1</span></label><label><input type="radio" name="hands" value="3"><span>3</span></label><label><input type="radio" name="hands" value="5" checked><span>5</span></label><label><input type="radio" name="hands" value="7"><span>7</span></label><label><input type="radio" name="hands" value="9"><span>9</span></label><label><input type="radio" name="hands" value="11"><span>11</span></label></fieldset>
+              <p class="soluk">Katlamalıda her açan, sonrakinin sınırını kendi sayısının bir üstüne çıkarır.</p>
+            </form>
+            <details>
+              <summary>Kurallar</summary>
+              <ul class="okey-kural">
+                <li>Serilerle en az 101 sayı ya da en az 5 çiftle açılır. 1 yalnızca 2’nin altında kullanılır, 12-13-1 geçmez.</li>
+                <li>Yandan alınan taş o turda yere inmelidir. İnmeyecekse geri bırakıp ortadan çekersin.</li>
+                <li>Seri açan çift, çift açan seri açamaz. Açan herkes yerdeki serilere taş işleyebilir.</li>
+                <li>Okey ya da işlek taş atmak 101 ceza yazar.</li>
+                <li>Bitiren −101 yazar. Diğerleri elindeki taşların toplamını, açmayan 202 yazar. Elde kalan okey 101 sayılır.</li>
+                <li>Çift açanın elindeki iki kat yazılır. Okeyle, çiftten ya da herkesten önce bir turda bitirmek puanları ikiye katlar.</li>
+                <li>Ortadaki taş biterse herkes elindekini yazar. En az puanlı kazanır.</li>
+              </ul>
+            </details>
+            <div class="okey-dugme"><button id="okey-start" class="ana" type="button">Oyunu başlat</button><button id="okey-close" class="sade" type="button">Masayı kapat</button></div>
+          </div>
+          <div id="okey-game" class="okey-oyun" hidden>
+            <div class="okey-ust">
+              <p id="okey-info" class="soluk sayi"></p>
+              <button id="okey-show-scores" type="button">Puanlar</button>
+              <button id="okey-full" type="button" title="Tam ekran" aria-label="Tam ekran"><svg class="ikon" aria-hidden="true"><use href="#i-full"/></svg></button>
+            </div>
+            <ul id="okey-seats" class="okey-rakip" aria-label="Oyuncular"></ul>
+            <div class="okey-masa">
+              <div class="okey-orta">
+                <button id="okey-stock" type="button"><b class="sayi"></b><small>Çek</small></button>
+                <div><span id="okey-indicator"></span><small>Gösterge</small></div>
+                <div><span id="okey-joker"></span><small>Okey</small></div>
+              </div>
+              <div class="okey-yer">
+                <p id="okey-empty" class="soluk"></p>
+                <ul id="okey-melds" aria-label="Açılan perler"></ul>
+              </div>
+            </div>
+            <p class="okey-durum"><span id="okey-message" aria-live="polite"></span><button id="okey-back" class="ana" type="button" hidden>Oyuna dön</button></p>
+            <div id="okey-mine" class="okey-ben">
+              <div class="okey-hamle">
+                <button id="okey-sort-sets" type="button">Seri diz</button>
+                <button id="okey-sort-pairs" type="button">Çift diz</button>
+                <button id="okey-lay" class="ana sayi" type="button"></button>
+                <button id="okey-lay-pairs" class="sayi" type="button"></button>
+                <button id="okey-return" type="button" hidden>Geri bırak</button>
+                <span id="okey-clock" class="sayi"></span>
+                <small id="okey-me" class="sayi"></small>
+                <button id="okey-stand" class="sade" type="button" title="Yerine bot oynar">Masadan kalk</button>
+              </div>
+              <div class="okey-alt">
+                <ol id="okey-rack" class="istaka" aria-label="Istakan"></ol>
+                <button id="okey-drop" type="button" title="Taş at" aria-label="Seçili taşı at"></button>
+              </div>
+            </div>
+            <div id="okey-scores" class="okey-puan" hidden>
+              <h2 id="okey-score-title"></h2>
+              <div class="okey-tablo"><table><tbody id="okey-table"></tbody></table></div>
+              <p id="okey-wait" class="soluk sayi"></p>
+              <div class="okey-dugme">
+                <button id="okey-next" class="ana" type="button"></button>
+                <button id="okey-lobby-back" type="button" hidden>Ayarları değiştir</button>
+                <button id="okey-score-close" type="button">Kapat</button>
+                <button id="okey-end" class="sade" type="button">Masayı kapat</button>
+              </div>
+            </div>
+          </div>
+        </div>
       </section>
 
       <section id="queue-pane" class="siradakiler" aria-labelledby="queue-label">
@@ -152,6 +227,7 @@
     <div class="mobil-sekme sekmeler" role="group" aria-label="Alt bölüm">
       <button id="pane-chat" type="button" aria-pressed="true">Laf <span id="chat-badge" class="sayac" hidden></span></button>
       <button id="pane-queue" type="button" aria-pressed="false">Sıradakiler</button>
+      <button id="pane-okey" type="button" aria-pressed="false" hidden>101</button>
     </div>
 
     <aside id="chat-pane" class="laf" aria-labelledby="chat-label">
