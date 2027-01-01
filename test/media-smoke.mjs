@@ -55,7 +55,19 @@ try {
     await page.route('https://www.youtube-nocookie.com/**', route => route.fulfill({ contentType: 'text/html', body: fakePlayer }));
     page.on('pageerror', error => { console.error(error); process.exitCode = 1; });
   }
-  await host.addInitScript(() => {
+  for (const page of [host, guest]) await page.addInitScript(() => {
+    const devices = navigator.mediaDevices;
+    devices.enumerateDevices = async () => [
+      {kind:'audioinput', deviceId:'mic2', label:'USB mic'},
+      {kind:'audiooutput', deviceId:'hp', label:'USB headset'},
+    ];
+    devices.getUserMedia = async ({ audio }) => {
+      window.requestedMic = audio.deviceId?.exact ?? '';
+      window.fakeContext ??= new AudioContext();
+      return window.fakeContext.createMediaStreamDestination().stream;
+    };
+    HTMLMediaElement.prototype.setSinkId = async function(id) { this.testOutput = id; };
+    AudioContext.prototype.setSinkId = async function(id) { this.testOutput = id; };
     Object.defineProperty(navigator.mediaDevices, 'getDisplayMedia', { value: async options => {
       const canvas = document.createElement('canvas');
       canvas.width = 1920;
@@ -136,6 +148,21 @@ try {
   await guest.locator('#stream-mute').click();
   assert.equal(await streamVolume(), 0.4);
   assert.equal(await host.locator('#stream-sound').isVisible(), false);
+  await guest.locator('#screen').click();
+  await host.waitForFunction(() => document.querySelector('#alternates video')?.videoWidth > 0);
+  await guest.waitForFunction(() => document.querySelector('#alternates video')?.videoWidth > 0);
+  await host.locator('.alternate').click();
+  await host.locator('#screen-title', {hasText: 'Deniz'}).waitFor();
+  await guest.locator('#screen').click();
+  await host.locator('#alternates').waitFor({state:'hidden'});
+  await guest.locator('#mic').click();
+  await guest.locator('#mic').click();
+  await guest.locator('#open-settings').click();
+  await guest.selectOption('#input-device','mic2');
+  await guest.waitForFunction(() => window.requestedMic === 'mic2' && session.stream.getAudioTracks()[0].enabled === false);
+  await guest.selectOption('#output-device','hp');
+  await guest.waitForFunction(() => [...document.querySelectorAll('#audio audio')].every(a => a.testOutput === 'hp'));
+  await guest.keyboard.press('Escape');
   // Ayarlar yayın sürerken gönderene uygulanır ve hatırlanır.
   await host.locator('#open-settings').click();
   await host.getByText('4K', { exact: true }).click();
