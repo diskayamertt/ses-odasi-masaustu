@@ -13,14 +13,35 @@ const publicHost = (() => {
 const streamAudio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, restrictOwnAudio: true };
 const stun = [{ urls: 'stun:stun.cloudflare.com:3478' }];
 // Gürültü engelleme: off, normal (tarayıcının süzgeci) ya da strong (üstüne RNNoise).
-const sound = { noise: 'strong', soften: true, input: '', output: '' };
+const sound = { noise: 'strong', soften: true, cues: true, input: '', output: '' };
 try {
   const saved = JSON.parse(localStorage.getItem('sedir-ses') ?? '{}');
   if (['off', 'normal', 'strong'].includes(saved.noise)) sound.noise = saved.noise;
   for (const key of ['input', 'output']) if (typeof saved[key] === 'string') sound[key] = saved[key];
   if (typeof saved.soften === 'boolean') sound.soften = saved.soften;
+  if (typeof saved.cues === 'boolean') sound.cues = saved.cues;
 } catch {}
 const audioConstraints = (id = sound.input) => ({ audio: { ...(id && { deviceId: { exact: id } }), echoCancellation: true, noiseSuppression: sound.noise !== 'off', autoGainControl: false } });
+const cue = name => { if (sound.cues) playCue(name, sound.output); };
+
+// Bağlantısı kopup aynı adla dönen kişi için giriş çıkış sesi çalınmaz.
+function peopleCues(state, before, now) {
+  if (!before.length) {
+    if (!state.greeted) cue('join');
+    state.greeted = true;
+    return;
+  }
+  const missing = (from, other) => from.some(person => person.id !== state.id &&
+    !other.some(each => each.id === person.id || each.name === person.name));
+  if (!state.deaf) {
+    if (missing(now, before)) cue('join');
+    if (missing(before, now)) cue('leave');
+  }
+  const was = before.find(person => person.id === state.id)?.silenced;
+  const is = now.find(person => person.id === state.id)?.silenced;
+  if (!state.muted && Boolean(was) !== Boolean(is)) cue(is ? 'micOff' : 'micOn');
+}
+
 let session = null;
 let joining = false;
 
@@ -748,6 +769,7 @@ async function syncRoom(state) {
         const hideKey = people => people.map(({ id, hide }) => id + hide.screen + hide.music).join();
         const hideChanged = hideKey(state.people) !== hideKey(result.people);
         const wasSilenced = Boolean(myself(state)?.silenced);
+        peopleCues(state, state.people, result.people);
         state.people = result.people;
         const self = state.people.find(person => person.id === state.id);
         if (self && !state.hideBusy) state.hidden = self.hide;
@@ -1359,6 +1381,12 @@ setInterval(() => {
 el.streamSettings.addEventListener('submit', event => event.preventDefault());
 el.streamSettings.addEventListener('change', event => {
   if ([el.inputDevice, el.outputDevice].includes(event.target)) return;
+  if (event.target === el.cues) {
+    sound.cues = el.cues.checked;
+    try { localStorage.setItem('sedir-ses', JSON.stringify(sound)); } catch {}
+    cue('micOn');
+    return;
+  }
   if (event.target.name === 'noise' || event.target === el.soften) {
     sound.noise = new FormData(el.streamSettings).get('noise');
     sound.soften = el.soften.checked;
@@ -1411,7 +1439,10 @@ el.joinForm.addEventListener('submit', event => {
   void enter(true);
 });
 el.listen.addEventListener('click', () => void enter(false));
-el.leave.addEventListener('click', () => exit('', false));
+el.leave.addEventListener('click', () => {
+  cue('leave');
+  exit('', false);
+});
 window.addEventListener('pagehide', () => exit());
 async function copyInvite() {
   const state = session;
@@ -1455,6 +1486,7 @@ function saveDevices() {
 function watchInput(state, stream) {
   stream?.getAudioTracks()[0]?.addEventListener('ended', () => {
     if (!isActive(state) || state.stream !== stream) return;
+    if (!state.muted) cue('micOff');
     state.muted = true;
     sound.input = '';
     saveDevices();
@@ -1584,6 +1616,7 @@ el.mic.addEventListener('click', async () => {
     if (silenced) await call(state, 'silence', { id: state.id, silenced: false });
     state.muted = silenced ? false : !state.muted;
     track.enabled = !state.muted;
+    cue(state.muted ? 'micOff' : 'micOn');
     updateControls(state);
     await call(state, 'mute', { muted: state.muted });
   } catch (err) {
@@ -1611,6 +1644,7 @@ try {
   const saved = JSON.parse(localStorage.getItem('sedir-yayin') ?? '{}');
   el.streamSettings.querySelector(`[name="noise"][value="${sound.noise}"]`).checked = true;
   el.soften.checked = sound.soften;
+  el.cues.checked = sound.cues;
   if (localStorage.getItem('sedir-yan') === 'kapali') setSide(false);
   for (const name of ['height', 'fps']) {
     const option = el.streamSettings.querySelector(`[name="${name}"][value="${Number(saved[name])}"]`);

@@ -35,6 +35,12 @@ try {
     const page = await (await browser.newContext({ viewport, permissions: ['microphone'] })).newPage();
     page.on('pageerror', error => problems.push(name + ': ' + error.message));
     page.on('console', message => { if (['error', 'warning'].includes(message.type())) problems.push(name + ': ' + message.text()); });
+    // Çalınan bildirim sesleri, notalarından tanınır.
+    await page.addInitScript(() => {
+      window.heard = [];
+      const start = OscillatorNode.prototype.start;
+      OscillatorNode.prototype.start = function (...args) { window.heard.push(this.frequency.value); return start.apply(this, args); };
+    });
     await page.goto(url);
     await page.evaluate(() => { document.querySelector('[name="noise"][value="off"]').click(); });
     await page.locator('#name').fill(name);
@@ -62,6 +68,26 @@ try {
   const ece = await enter('Ece', ada.url(), { width: 390, height: 780 });
   for (const page of [ada, ece]) await page.getByText('Ses bağlantısı açık', { exact: true }).waitFor({ timeout: 15_000 });
   await ada.waitForTimeout(1500);
+  const heard = page => page.evaluate(() => window.heard.splice(0).join());
+  const notes = { on: '523,784', off: '784,523', join: '392,523,659', leave: '659,523,392' };
+  // Ada kendi girişini ve Ece'ninkini, Ece yalnızca kendi girişini duyar.
+  assert.equal(await heard(ada), notes.join + ',' + notes.join);
+  assert.equal(await heard(ece), notes.join);
+  await ece.locator('#mic').click();
+  await ece.waitForTimeout(800);
+  assert.equal(await heard(ece), notes.off);
+  await ece.locator('#mic').click();
+  await ece.waitForTimeout(800);
+  assert.equal(await heard(ece), notes.on);
+  assert.equal(await heard(ada), '', 'Başkasının mikrofonu ses çıkarmaz');
+  const loudness = await ada.evaluate(() => Promise.all(Object.keys(cueNotes).map(async name => {
+    const context = new OfflineAudioContext(1, 48_000, 48_000);
+    drawCue(context, name, 0);
+    const data = (await context.startRendering()).getChannelData(0);
+    return Math.max(...data.map(Math.abs));
+  })));
+  await heard(ada);
+  for (const level of loudness) assert.ok(level > 0.04 && level < 0.1, 'Bildirim kısık ama duyulur: ' + loudness);
   const before = await loudest(ada);
   assert.ok(before > 0.02 && before < 0.6, 'Ece duyulur: ' + before);
 
@@ -109,8 +135,19 @@ try {
   await ada.evaluate(() => { document.querySelector('#soften').click(); });
   await ada.waitForTimeout(300);
   assert.equal(await ada.locator('#audio audio').first().evaluate(audio => !audio.paused && audio.srcObject.getAudioTracks().length === 1), true);
+  // Ayrılan kendinde, kalan da onda çıkış sesini duyar; ayar kapalıyken ses çıkmaz.
+  await heard(ece);
+  await heard(ada);
+  await ece.locator('#leave').click();
+  await ada.waitForTimeout(800);
+  assert.equal(await heard(ece), notes.leave);
+  assert.equal(await heard(ada), notes.leave);
+  await ada.evaluate(() => { document.querySelector('#cues').click(); });
+  await ada.locator('#mic').click();
+  await ada.waitForTimeout(300);
+  assert.equal(await heard(ada), '');
   assert.deepEqual(problems, []);
-  console.log('PASS: processed voice, room mute and unmute, local mute, noise filter.', { before, after, strong });
+  console.log('PASS: processed voice, room mute and unmute, local mute, noise filter, quiet cues.', { before, after, strong, loudness });
 } finally {
   await browser?.close();
   server.kill();

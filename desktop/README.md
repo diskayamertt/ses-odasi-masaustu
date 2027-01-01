@@ -66,6 +66,7 @@ penceresini açar. Paketlemek için `npm run dist` çalıştır.
 - **Ayarlar** içinde gürültü engelleme seçilir: Kapalı, Standart, Güçlü. Güçlü, klavye ve fan sesini
   [RNNoise](https://github.com/xiph/rnnoise) ile senin bilgisayarında ayıklar.
 - **Bağıranların sesini kıs** açıkken yüksek sesler sende kısılır.
+- **Mikrofon, giriş ve çıkış sesleri** kısa bildirimleri açar ya da kapatır.
 - Kişinin adına basınca ses düzeyi, **Yalnızca bende sustur** ve **Herkes için sustur** çıkar.
   Herkes için susturulanı, kendisi dahil odadaki herkes yeniden açabilir.
 
