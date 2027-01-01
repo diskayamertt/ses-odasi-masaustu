@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: v2.7.0 sürümünü yayınla
+        description: v2.8.0 sürümünü yayınla
         type: boolean
         default: false
 permissions:
@@ -115,20 +115,19 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          win=dist/Sedir-2.7.0-win-x64.exe
-          arm=dist/Sedir-2.7.0-mac-arm64.dmg
-          intel=dist/Sedir-2.7.0-mac-x64.dmg
+          win=dist/Sedir-2.8.0-win-x64.exe
+          arm=dist/Sedir-2.8.0-mac-arm64.dmg
+          intel=dist/Sedir-2.8.0-mac-x64.dmg
           for asset in "$win" "$win.blockmap" dist/latest.yml "$arm" "$intel"; do test -s "$asset"; done
           cat > release-notes.md <<'NOTES'
-          ## v2.7.0
+          ## v2.8.0
 
-          - Arayüz yenilendi: simgeli düğmeler altta, kişiler solda, **Laf** ve **Sıradakiler** sağda. Sağ bölüm gizlenebilir.
-          - **Gürültü engelleme** eklendi: Kapalı, Standart, Güçlü. Ses bilgisayarından çıkmadan temizlenir.
-          - **Bağıranların sesini kıs** ayarı eklendi.
-          - Bir kişiye basıp onu **herkes için** ya da yalnızca kendinde susturabilirsin. Herkes için susturulanı isteyen yeniden açar.
+          - Ayarlar → Ses bölümünden mikrofon ve desteklenen cihazlarda hoparlör seçimi.
+          - Aynı odada birden fazla kişi ekranını paylaşabilir. Önizlemeye basarak ana yayını ve sesini seç.
+          - Her yayıncının kalite ayarı korunur. Her ek görüntü ağ ve işlemci yükünü artırır.
 
           Windows x64, Apple Silicon ve Intel Mac paketleri mevcut. Paketler yayıncı sertifikasıyla imzalanmadığından işletim sistemi ilk açılışta uyarı gösterebilir.
           NOTES
-          gh release create v2.7.0 "$win#Windows x64" "$arm#macOS Apple Silicon" "$intel#macOS Intel" "$win.blockmap" dist/latest.yml --target "$GITHUB_SHA" --title 'Sedir v2.7.0' --notes-file release-notes.md --draft
-          test "$(gh release view v2.7.0 --json assets --jq '.assets | length')" -eq 5
-          gh release edit v2.7.0 --draft=false --latest
+          gh release create v2.8.0 "$win#Windows x64" "$arm#macOS Apple Silicon" "$intel#macOS Intel" "$win.blockmap" dist/latest.yml --target "$GITHUB_SHA" --title 'Sedir v2.8.0' --notes-file release-notes.md --draft
+          test "$(gh release view v2.8.0 --json assets --jq '.assets | length')" -eq 5
+          gh release edit v2.8.0 --draft=false --latest
