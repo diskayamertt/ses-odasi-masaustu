@@ -13,13 +13,14 @@ const publicHost = (() => {
 const streamAudio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, restrictOwnAudio: true };
 const stun = [{ urls: 'stun:stun.cloudflare.com:3478' }];
 // Gürültü engelleme: off, normal (tarayıcının süzgeci) ya da strong (üstüne RNNoise).
-const sound = { noise: 'strong', soften: true };
+const sound = { noise: 'strong', soften: true, input: '', output: '' };
 try {
   const saved = JSON.parse(localStorage.getItem('sedir-ses') ?? '{}');
   if (['off', 'normal', 'strong'].includes(saved.noise)) sound.noise = saved.noise;
+  for (const key of ['input', 'output']) if (typeof saved[key] === 'string') sound[key] = saved[key];
   if (typeof saved.soften === 'boolean') sound.soften = saved.soften;
 } catch {}
-const audioConstraints = () => ({ audio: { echoCancellation: true, noiseSuppression: sound.noise !== 'off', autoGainControl: false } });
+const audioConstraints = (id = sound.input) => ({ audio: { ...(id && { deviceId: { exact: id } }), echoCancellation: true, noiseSuppression: sound.noise !== 'off', autoGainControl: false } });
 let session = null;
 let joining = false;
 
@@ -446,6 +447,11 @@ function createAudio(state, level) {
   audio.volume = level;
   audio.playsInline = true;
   el.audio.append(audio);
+  if (sound.output && audio.setSinkId) {
+    void audio.setSinkId(sound.output).catch(() => {
+      if (isActive(state)) el.deviceNote.textContent = 'Ses çıkışı açılamadı. Ayarlardan yeniden seç.';
+    });
+  }
   return audio;
 }
 
@@ -467,7 +473,7 @@ function applyMutes(state) {
     const person = state.people.find(each => each.id === peer.id);
     peer.audio.muted = state.deaf || Boolean(person?.silenced) || state.quiet.has(peer.id);
     peer.music.muted = state.deaf || state.hidden.music;
-    peer.screenAudio.muted = state.deaf || state.hidden.screen;
+    peer.screenAudio.muted = state.deaf || state.hidden.screen || peer.id !== state.focusId;
   }
 }
 
@@ -635,8 +641,8 @@ function keepSmooth(state, peer, reports) {
 }
 
 async function readStats(state) {
-  const sharing = Boolean(state.screenStream);
-  const owner = state.people.find(person => person.screen);
+  const owner = focused(state);
+  const sharing = owner?.id === state.id;
   const peers = sharing ? [...state.peers.values()].filter(peer => !hides(state, peer.id, 'screen')) : [state.peers.get(owner?.id)].filter(Boolean);
   let worst;
   for (const peer of peers) {
@@ -830,7 +836,14 @@ async function enter(withMic) {
     }
     if (withMic) {
       try {
-        stream = await navigator.mediaDevices.getUserMedia(audioConstraints());
+        try {
+          stream = await navigator.mediaDevices.getUserMedia(audioConstraints());
+        } catch (error) {
+          if (!sound.input || !['NotFoundError', 'OverconstrainedError'].includes(error.name)) throw error;
+          sound.input = '';
+          saveDevices();
+          stream = await navigator.mediaDevices.getUserMedia(audioConstraints());
+        }
       } catch (err) {
         throw new Error(micError(err));
       }
@@ -843,6 +856,8 @@ async function enter(withMic) {
       hidden: { screen: false, music: false }, hideBusy: false, view: null, sources: [], fresh: new Set(), clockOffset: 0,
     };
     session = state;
+    watchInput(state, stream);
+    void listDevices(state);
     state.localMeter = audioMeter(state, stream);
     await prepareVoice(state);
     if (!isActive(state)) return;
@@ -900,6 +915,7 @@ function exit(message = '', keepInvite = true) {
   state.abort.abort();
   state.screenStream?.getTracks().forEach(track => track.stop());
   cleanMusic(state.musicSource);
+  el.alternates.replaceChildren();
   el.screenView.srcObject = null;
   setStageLive(false);
   leaveFullscreen();
@@ -939,7 +955,7 @@ function setStageLive(live) {
 }
 
 function renderStage(state) {
-  const screenOwner = state.people.find(person => person.screen);
+  const screenOwner = focused(state);
   const sources = [(state.screenStream || screenOwner) && 'screen', video.current && 'video', okey.active && !state.okeyHidden && 'okey'].filter(Boolean);
   for (const source of sources) {
     if (!state.sources.includes(source)) state.fresh.add(source);
@@ -959,7 +975,7 @@ function renderStage(state) {
   el.videoOpen.setAttribute('aria-pressed', String(view === 'video'));
   el.paneOkey.hidden = view !== 'okey';
   if (view !== 'okey' && el.room.dataset.pane === 'okey') showPane('chat');
-  const names = { okey: okey.myTurn && view !== 'okey' ? '101, sıra sende' : '101 Okey', screen: 'Yayın, ' + (state.screenStream ? 'sen' : screenOwner?.name ?? ''), video: 'Video' };
+  const names = { okey: okey.myTurn && view !== 'okey' ? '101, sıra sende' : '101 Okey', screen: publishers(state).length > 1 ? publishers(state).length + ' yayın' : 'Yayın, ' + (state.screenStream ? 'sen' : screenOwner?.name ?? ''), video: 'Video' };
   for (const [source, tab] of [['screen', el.tabScreen], ['video', el.tabVideo], ['okey', el.tabOkey]]) {
     tab.textContent = names[source] + (closed[source] ? ' (kapalı)' : state.fresh.has(source) ? ' (yeni)' : '');
     tab.setAttribute('aria-pressed', String(view === source));
@@ -982,19 +998,71 @@ function showView(view) {
 }
 
 function updateLive(state) {
-  const owner = state.people.find(person => person.screen);
+  const owner = focused(state);
   if (!owner) return;
   const seconds = (Date.now() + state.clockOffset - owner.screenSince) / 1000;
   el.liveTime.textContent = clockText(seconds);
   el.liveViewers.textContent = state.people.filter(person => person !== owner && !person.hide.screen).length + ' izleyici';
 }
 
+function publishers(state) {
+  const remote = state.people.filter(p => p.screen && p.id !== state.id && !state.hidden.screen);
+  if (state.screenStream) remote.push(myself(state) ?? { id: state.id, name: 'Sen' });
+  return remote;
+}
+
+function focused(state) {
+  const list = publishers(state);
+  return list.find(p => p.id === state.focusId) ?? list[0] ?? state.people.find(p => p.screen && p.id !== state.id);
+}
+
+function showAlternates(state, others) {
+  const box = el.alternates;
+  box.hidden = !others.length;
+  el.screens.classList.toggle('multi', Boolean(others.length));
+  for (const tile of [...box.children]) {
+    if (!others.some(person => person.id === tile.dataset.id)) {
+      tile.querySelector('video').srcObject = null;
+      tile.remove();
+    }
+  }
+  for (const person of others) {
+    let tile = [...box.children].find(button => button.dataset.id === person.id);
+    if (!tile) {
+      tile = document.createElement('button');
+      tile.type = 'button';
+      tile.className = 'alternate';
+      tile.dataset.id = person.id;
+      const preview = document.createElement('video');
+      preview.autoplay = preview.muted = preview.playsInline = true;
+      const label = document.createElement('span');
+      label.textContent = person.id === state.id ? 'Sen · Büyüt' : person.name + ' · Dinle';
+      tile.append(preview, label);
+      tile.onclick = () => {
+        state.focusId = person.id;
+        refreshMedia(state);
+        el.alternates.querySelector('button')?.focus({ preventScroll: true });
+      };
+      box.append(tile);
+    }
+    const preview = tile.querySelector('video');
+    const stream = person.id === state.id ? state.screenStream : state.peers.get(person.id)?.screenStream ?? null;
+    if (preview.srcObject !== stream) {
+      preview.srcObject = stream;
+      if (stream) void preview.play().catch(() => {});
+    }
+  }
+}
+
 function refreshMedia(state) {
   if (!isActive(state)) return;
-  const screenOwner = state.people.find(person => person.screen);
+  const owners = publishers(state);
+  const screenOwner = focused(state);
+  state.focusId = screenOwner?.id;
+  const stream = screenOwner?.id === state.id ? state.screenStream :
+    screenOwner && !state.hidden.screen ? state.peers.get(screenOwner.id)?.screenStream ?? null : null;
+  showAlternates(state, owners.filter(p => p.id !== state.focusId));
   applyMutes(state);
-  const stream = state.screenStream ??
-    (screenOwner && !state.hidden.screen && state.peers.get(screenOwner.id)?.screenStream || null);
   if (el.screenView.srcObject !== stream) {
     setStageLive(false);
     el.screenView.srcObject = stream;
@@ -1002,17 +1070,19 @@ function refreshMedia(state) {
   }
   if (!stream) setStageLive(false);
   const sharing = Boolean(state.screenStream);
-  el.screenTitle.textContent = sharing ? 'Sen yayındasın' : screenOwner ? screenOwner.name + ' yayında' : '';
+  el.screenTitle.textContent = screenOwner?.id === state.id ? 'Sen yayındasın' : screenOwner ? screenOwner.name + ' yayında' : '';
   el.endScreen.hidden = !sharing;
-  el.streamSound.hidden = el.hideScreen.hidden = sharing;
+  el.streamSound.hidden = screenOwner?.id === state.id;
+  el.hideScreen.hidden = sharing;
+  el.hideScreen.title = owners.length > 1 ? 'Tüm yayınları bende kapat' : 'Yayını bende kapat';
+  el.hideScreen.setAttribute('aria-label', el.hideScreen.title);
   const silent = sharing && !state.screenStream.getAudioTracks().length;
   el.sendSound.disabled = silent;
   el.soundNote.hidden = !silent;
   if (!stream) el.liveQuality.textContent = el.streamStats.textContent = '';
   setButton(el.screen, 'screen', sharing ? 'Yayını bitir' : 'Yayın başlat');
   el.screen.setAttribute('aria-pressed', String(sharing));
-  el.screen.disabled = el.emptyScreen.disabled = Boolean(state.screenBusy || (!sharing &&
-    (!navigator.mediaDevices?.getDisplayMedia || (screenOwner && screenOwner.id !== state.id))));
+  el.screen.disabled = el.emptyScreen.disabled = Boolean(state.screenBusy || (!sharing && !navigator.mediaDevices?.getDisplayMedia));
   if (!navigator.mediaDevices?.getDisplayMedia) el.screen.title = 'Bu tarayıcı ekran paylaşımını desteklemiyor.';
   renderStage(state);
   updateLive(state);
@@ -1154,6 +1224,7 @@ async function shareMusic(state, file) {
     monitor.gain.value = 0;
     node.connect(destination);
     node.connect(monitor);
+    if (sound.output && state.context.setSinkId) await state.context.setSinkId(sound.output);
     monitor.connect(state.context.destination);
     const url = URL.createObjectURL(file);
     source = { player, node, monitor, url, track: destination.stream.getAudioTracks()[0] };
@@ -1287,6 +1358,7 @@ setInterval(() => {
 
 el.streamSettings.addEventListener('submit', event => event.preventDefault());
 el.streamSettings.addEventListener('change', event => {
+  if ([el.inputDevice, el.outputDevice].includes(event.target)) return;
   if (event.target.name === 'noise' || event.target === el.soften) {
     sound.noise = new FormData(el.streamSettings).get('noise');
     sound.soften = el.soften.checked;
@@ -1376,14 +1448,99 @@ el.sound.addEventListener('click', () => {
   el.roomNote.textContent = '';
   updateControls(state);
 });
-async function openMic(state) {
-  const stream = await navigator.mediaDevices.getUserMedia(audioConstraints());
-  if (!isActive(state)) {
+function saveDevices() {
+  try { localStorage.setItem('sedir-ses', JSON.stringify(sound)); } catch {}
+}
+
+function watchInput(state, stream) {
+  stream?.getAudioTracks()[0]?.addEventListener('ended', () => {
+    if (!isActive(state) || state.stream !== stream) return;
+    state.muted = true;
+    sound.input = '';
+    saveDevices();
+    updateControls(state);
+    void call(state, 'mute', { muted: true }).catch(() => {});
+    void listDevices(state);
+    el.roomNote.textContent = 'Mikrofon bağlantısı kesildi. Yeniden açmak için mikrofon düğmesine bas.';
+  }, { once: true });
+}
+
+async function routeOutput(state, id) {
+  const targets = [...el.audio.querySelectorAll('audio')];
+  if (state.context?.setSinkId) targets.push(state.context);
+  const results = await Promise.allSettled(targets.map(target => target.setSinkId(id)));
+  if (results.some(result => result.status === 'rejected')) throw new Error('Ses çıkışı seçilemedi.');
+}
+
+async function listDevices(state) {
+  if (!state || !navigator.mediaDevices?.enumerateDevices) return;
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    if (!isActive(state)) return;
+    for (const [kind, select, name] of [['input', el.inputDevice, 'Mikrofon'], ['output', el.outputDevice, 'Hoparlör']]) {
+      const available = devices.filter(d => d.kind === 'audio' + kind && d.deviceId && d.deviceId !== 'default');
+      select.replaceChildren(new Option('Sistem varsayılanı', ''));
+      available.forEach((d, i) => select.add(new Option(d.label || name + ' ' + (i + 1), d.deviceId)));
+      if (sound[kind] && !available.some(d => d.deviceId === sound[kind]) && available.length) {
+        sound[kind] = '';
+        saveDevices();
+        if (kind === 'output') await routeOutput(state, '');
+      }
+      select.value = sound[kind] || '';
+    }
+    el.outputDevice.disabled = !HTMLMediaElement.prototype.setSinkId;
+    el.deviceNote.textContent = el.outputDevice.disabled ? 'Ses çıkışını sistem ayarlarından seç.' :
+      !state.stream ? 'Tüm aygıtları görmek için mikrofon izni gerekebilir.' : '';
+  } catch { el.deviceNote.textContent = 'Ses aygıtları listelenemedi.'; }
+}
+
+navigator.mediaDevices?.addEventListener('devicechange', () => void listDevices(session));
+el.streamSettings.addEventListener('toggle', event => {
+  if (event.newState === 'open') void listDevices(session);
+});
+el.inputDevice.onchange = async () => {
+  const state = session;
+  if (!state) return;
+  const id = el.inputDevice.value;
+  el.inputDevice.disabled = true;
+  try {
+    if (state.stream) await openMic(state, id);
+    if (!isActive(state)) return;
+    sound.input = id;
+    saveDevices();
+    el.deviceNote.textContent = state.stream ? 'Mikrofon değiştirildi.' : 'Mikrofonu açtığında seçimin kullanılacak.';
+  } catch (error) {
+    el.inputDevice.value = sound.input;
+    el.deviceNote.textContent = micError(error);
+  } finally { el.inputDevice.disabled = false; }
+};
+el.outputDevice.onchange = async () => {
+  const state = session;
+  if (!state) return;
+  const old = sound.output;
+  sound.output = el.outputDevice.value;
+  el.outputDevice.disabled = true;
+  try {
+    await routeOutput(state, sound.output);
+    saveDevices();
+    el.deviceNote.textContent = 'Oda sesi seçilen çıkışa yönlendirildi.';
+  } catch {
+    sound.output = el.outputDevice.value = old;
+    await routeOutput(state, old).catch(() => {});
+    el.deviceNote.textContent = 'Ses çıkışı değiştirilemedi. Aygıt iznini kontrol et.';
+  } finally { el.outputDevice.disabled = false; }
+};
+
+async function openMic(state, id = sound.input) {
+  const request = state.micRequest = Symbol();
+  const stream = await navigator.mediaDevices.getUserMedia(audioConstraints(id));
+  if (!isActive(state) || request !== state.micRequest) {
     stream.getTracks().forEach(item => item.stop());
     return;
   }
   state.stream?.getTracks().forEach(item => item.stop());
   state.stream = stream;
+  watchInput(state, stream);
   stream.getAudioTracks()[0].enabled = !state.muted;
   state.localMeter?.source.disconnect();
   state.localMeter = audioMeter(state, stream);

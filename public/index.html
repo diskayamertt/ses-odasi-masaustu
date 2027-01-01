@@ -100,8 +100,13 @@
           <div><button id="reopen" type="button"><svg class="ikon" aria-hidden="true"><use href="#i-play"/></svg><span></span></button></div>
         </div>
         <div id="screen-panel" class="yayin" hidden>
+          <div class="screens" id="screens">
+            <div class="primary">
           <video id="screen-view" autoplay playsinline muted disablepictureinpicture></video>
           <p id="screen-waiting" class="perde-bekle" role="status">Yayın bağlanıyor…</p>
+            </div>
+            <div id="alternates" hidden></div>
+          </div>
           <div class="yayin-serit">
             <span id="live-badge" class="canli" hidden>Canlı</span>
             <strong id="screen-title"></strong>
@@ -291,6 +296,9 @@
     <form id="stream-settings" class="ayarlar" popover aria-labelledby="settings-label">
       <h2 id="settings-label">Ayarlar</h2>
       <h3><svg class="ikon" aria-hidden="true"><use href="#i-wave"/></svg>Ses</h3>
+      <label class="device">Mikrofon<select id="input-device"><option value="">Sistem varsayılanı</option></select></label>
+      <label class="device">Hoparlör / kulaklık<select id="output-device"><option value="">Sistem varsayılanı</option></select></label>
+      <p class="soluk" id="device-note" role="status"></p>
       <fieldset>
         <legend>Gürültü engelleme</legend>
         <label><input type="radio" name="noise" value="off"><span>Kapalı</span></label>
