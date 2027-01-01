@@ -64,5 +64,5 @@ penceresini açar. Paketlemek için `npm run dist` çalıştır.
 ## 101 Okey
 
 Odanın üstündeki **101 Okey** masayı kurar. Dört yer vardır; boş yerlere bot oturur.
-Katlamalı ya da katlamasız ve 1–11 el seçilir. Oyundan çıkanın ya da 75 saniyede
+Katlamalı ya da katlamasız, tekli ya da eşli, çanaklı ya da çanaksız ve 1–11 el seçilir. Oyundan çıkanın ya da 75 saniyede
 oynamayanın yerine bot oynar; **Oyuna dön** ile yerini geri alır. Kurallar masada yazar.

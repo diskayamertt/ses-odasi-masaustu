@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { bestMelds, extend, face, findPairs, handPoints, openingPairs, openingPoints, readMeld, readPair } from './public/okey-rules.mjs';
+import { bestMelds, face, findPairs, grow, handPoints, openingPairs, openingPoints, readMeld, readPair } from './public/okey-rules.mjs';
 
 // 101 Okey masası. Taşlar yalnızca sunucuda durur; herkese sadece kendi eli gönderilir.
 const botNames = ['Bot Lale', 'Bot Çınar', 'Bot Nar', 'Bot Defne'];
@@ -9,8 +9,8 @@ const refuse = (message, status = 409) => Object.assign(new Error(message), { st
 const without = (hand, ids) => hand.filter(id => !ids.includes(id));
 
 export function createTable({ onChange, random = randomInt, turnTime = 75_000, botTime = 900, breakTime = 20_000 }) {
-  const seats = botNames.map(() => ({ member: null, name: '', away: false, left: null, hand: [], opened: null, openedNow: false, pile: [], fines: 0 }));
-  const table = { phase: 'lobby', folding: true, hands: 5, hand: 0, starter: 0, turn: 0, stage: 'draw', stock: [], melds: [], meldId: 0,
+  const seats = botNames.map(() => ({ member: null, name: '', away: false, left: null, hand: [], opened: null, openedWith: 0, openedNow: false, pile: [], fines: 0 }));
+  const table = { phase: 'lobby', folding: true, teams: false, usePot: true, pot: 0, added: {}, hands: 5, hand: 0, starter: 0, turn: 0, stage: 'draw', stock: [], melds: [], meldId: 0,
     indicator: 0, joker: null, taken: null, points: openingPoints, pairs: openingPairs, history: [], result: null, event: null, eventId: 0, deadline: 0 };
   let timer = null;
 
@@ -63,10 +63,12 @@ export function createTable({ onChange, random = randomInt, turnTime = 75_000, b
     const shown = { c: Math.floor((table.indicator % 52) / 13), n: table.indicator % 13 + 1 };
     table.joker = { c: shown.c, n: shown.n % 13 + 1 };
     seats.forEach((seat, index) => Object.assign(seat, {
-      hand: tiles.splice(0, index === table.starter ? 22 : 21), opened: null, openedNow: false, pile: [], fines: 0,
+      hand: tiles.splice(0, index === table.starter ? 22 : 21), opened: null, openedWith: 0, openedNow: false, pile: [], fines: 0,
     }));
-    Object.assign(table, { phase: 'play', turn: table.starter, stage: 'discard', stock: tiles, melds: [], taken: null,
+    Object.assign(table, { phase: 'play', turn: table.starter, stage: 'discard', stock: tiles, melds: [], taken: null, added: {},
       points: openingPoints, pairs: openingPairs, result: null });
+    // Çanağa her el 101 puan girer; okeyle, çiftten ya da elden bitiren birikeni alır.
+    if (table.usePot) table.pot += 101;
     say(table.starter, 'oyuna başlıyor.');
   }
 
@@ -75,11 +77,13 @@ export function createTable({ onChange, random = randomInt, turnTime = 75_000, b
     table.turn = (table.turn + 1) % 4;
     table.stage = 'draw';
     table.taken = null;
+    table.added = {};
   }
 
   function finish(winner, last) {
     const { joker } = table;
     let scores;
+    let won = 0;
     if (winner === null) {
       // Ortada yalnızca 20 taş kaldığından ellerin çoğu bitmeden taş tükenir; herkes elindekini yazar.
       scores = seats.map(seat => seat.fines + (seat.opened ? handPoints(seat.hand, joker) * (seat.opened === 'pairs' ? 2 : 1) : 202));
@@ -93,14 +97,19 @@ export function createTable({ onChange, random = randomInt, turnTime = 75_000, b
         seat === own ? -101 * factor :
         seat.opened ? handPoints(seat.hand, joker) * factor * (seat.opened === 'pairs' ? 2 : 1) :
         202 * once * Math.max(withJoker, withPairs)));
+      if (factor > 1) {
+        won = table.pot;
+        scores[winner] -= won;
+        table.pot = 0;
+      }
     }
     table.hand += 1;
     table.starter = (table.starter + 1) % 4;
-    table.result = { winner, scores, hands: seats.map(seat => [...seat.hand]) };
-    table.history.push({ winner, scores });
+    table.result = { winner, scores, won, hands: seats.map(seat => [...seat.hand]) };
+    table.history.push({ winner, scores, won });
     table.phase = table.hand >= table.hands ? 'over' : 'between';
     if (winner === null) say(null, 'Kimse bitiremedi. Herkes elindekini yazdı.');
-    else say(winner, 'eli bitirdi.');
+    else say(winner, won ? 'eli bitirdi, çanaktaki ' + won + ' puanı aldı.' : 'eli bitirdi.');
   }
 
   function draw(seat) {
@@ -157,6 +166,7 @@ export function createTable({ onChange, random = randomInt, turnTime = 75_000, b
         else table.points = Math.max(table.points, total + 1);
       }
       seat.opened = kind;
+      seat.openedWith = total;
       seat.openedNow = true;
       say(table.turn, asPairs ? total + ' çift açtı.' : total + ' ile açtı.');
     } else say(table.turn, 'yeni per açtı.');
@@ -172,15 +182,17 @@ export function createTable({ onChange, random = randomInt, turnTime = 75_000, b
     if (!seat.hand.includes(id)) throw refuse('Bu taş elinde değil.');
     if (seat.hand.length < 2) throw refuse('Atmak için elinde bir taş kalmalı.');
     const at = table.melds.findIndex(meld => meld.id === meldId);
-    const grown = at >= 0 && extend(table.melds[at], id, table.joker, side);
+    const grown = at >= 0 && grow(table.melds[at], id, table.joker, table.added, side);
+    if (!grown && at >= 0 && grow(table.melds[at], id, table.joker)) throw refuse('Bir turda aynı perin bir ucuna en çok 2, toplam 3 taş işlenir.');
     if (!grown) throw refuse('Bu taş o pere uymuyor.');
-    table.melds[at] = { ...table.melds[at], ...grown };
+    table.melds[at] = { ...table.melds[at], ...grown.meld };
+    table.added = grown.added;
     seat.hand = without(seat.hand, [id]);
     if (table.taken === id) table.taken = null;
     say(table.turn, 'taş işledi.');
   }
 
-  const playable = id => table.melds.some(meld => extend(meld, id, table.joker));
+  const playable = id => table.melds.some(meld => grow(meld, id, table.joker, table.added));
 
   function discard(seat, id) {
     if (!seat.hand.includes(id)) throw refuse('Bu taş elinde değil.');
@@ -275,7 +287,7 @@ export function createTable({ onChange, random = randomInt, turnTime = 75_000, b
         moved = false;
         const order = [...seat.hand].sort((a, b) => face(a, table.joker).wild - face(b, table.joker).wild);
         for (const id of order) {
-          const meld = table.melds.find(each => extend(each, id, table.joker));
+          const meld = table.melds.find(each => grow(each, id, table.joker, table.added));
           if (!meld) continue;
           add(seat, id, meld.id);
           moved = true;
@@ -316,9 +328,11 @@ export function createTable({ onChange, random = randomInt, turnTime = 75_000, b
       if (table.phase !== 'lobby' && table.phase !== 'over') throw refuse('Oyun zaten sürüyor.');
       if (action === 'set') {
         if (typeof body.folding === 'boolean') table.folding = body.folding;
+        if (typeof body.teams === 'boolean') table.teams = body.teams;
+        if (typeof body.pot === 'boolean') table.usePot = body.pot;
         if (Number.isInteger(body.hands) && body.hands >= 1 && body.hands <= 25) table.hands = body.hands;
       } else {
-        Object.assign(table, { hand: 0, history: [], starter: random(4) });
+        Object.assign(table, { hand: 0, pot: 0, history: [], starter: random(4) });
         deal();
       }
       return changed();
@@ -398,12 +412,12 @@ export function createTable({ onChange, random = randomInt, turnTime = 75_000, b
       const you = seats.findIndex(seat => seat.member === memberId);
       const total = index => table.history.reduce((sum, row) => sum + row.scores[index], 0);
       return {
-        phase: table.phase, folding: table.folding, hands: table.hands, hand: table.hand, turn: table.turn, stage: table.stage,
+        phase: table.phase, folding: table.folding, teams: table.teams, usePot: table.usePot, pot: table.pot, added: table.added, hands: table.hands, hand: table.hand, turn: table.turn, stage: table.stage,
         starter: table.starter, stock: table.stock.length, indicator: table.indicator, joker: table.joker, melds: table.melds,
         points: table.points, pairs: table.pairs, history: table.history, result: table.result, event: table.event, deadline: table.deadline,
         you: you < 0 ? null : you, rack: you < 0 ? [] : seats[you].hand, taken: you === table.turn ? table.taken : null,
         seats: seats.map((seat, index) => ({
-          member: seat.member, name: nameOf(index), bot: !seat.member, away: seat.away, count: seat.hand.length, opened: seat.opened,
+          member: seat.member, name: nameOf(index), bot: !seat.member, away: seat.away, count: seat.hand.length, opened: seat.opened, openedWith: seat.openedWith,
           fines: seat.fines, top: seat.pile.at(-1) ?? null, total: total(index),
         })),
       };

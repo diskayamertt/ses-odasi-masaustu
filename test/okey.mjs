@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createTable } from '../okey.mjs';
-import { bestMelds, extend, face, findPairs, readMeld, readPair } from '../public/okey-rules.mjs';
+import { bestMelds, extend, face, findPairs, grow, readMeld, standIns, readPair } from '../public/okey-rules.mjs';
 
 // Renkler: 0 k, 1 m, 2 s, 3 t. Okey: renk 3, sayı 6.
 const joker = { c: 3, n: 6 };
@@ -30,6 +30,21 @@ assert.equal(extend(run, J, joker).from, 10);
 assert.equal(extend(readMeld([t(0, 7), t(1, 7), J], joker), t(2, 7), joker).tiles.length, 4);
 assert.equal(extend(readPair([t(0, 7), t(0, 7, 1)], joker), J, joker), null);
 assert.equal(findPairs([t(0, 7), t(0, 7, 1), J, t(1, 9), t(1, 3)], joker).length, 2);
+
+// Okey, perde eksik olan rengi gösterir: iki mavi yan yana görünmez.
+assert.deepEqual(standIns(readMeld([t(0, 13), t(1, 13), J], joker), joker)[2], { c: 2, n: 13 });
+assert.deepEqual(standIns(readMeld([t(0, 13), t(1, 13), J, t(2, 13)], joker), joker)[2], { c: 3, n: 13 });
+assert.deepEqual(standIns(readMeld([t(0, 5), J, t(0, 7)], joker), joker)[1], { c: 0, n: 6 });
+assert.deepEqual(standIns(readPair([J, t(1, 9)], joker), joker)[0], { c: 1, n: 9 });
+// Bir uca en çok 2, toplam 3 taş.
+{
+  let meld = { ...readMeld([t(0, 5), t(0, 6), t(0, 7)], joker), id: 1 };
+  let added = {};
+  const put = tile => { const next = grow(meld, tile, joker, added); if (next) { meld = { ...meld, ...next.meld }; added = next.added; } return Boolean(next); };
+  assert.deepEqual([put(t(0, 8)), put(t(0, 9)), put(t(0, 10)), put(t(0, 4)), put(t(0, 3))], [true, true, false, true, false]);
+  added = {};
+  assert.equal(put(t(0, 10)), true, 'Sonraki turda sürer');
+}
 
 // Çözücü, küçük ellerde kaba kuvvetle aynı sonucu vermeli.
 let seed = 7;
@@ -92,13 +107,36 @@ for (const folding of [true, false]) {
   }
 }
 
+// Her dağıtımda gösterge masada durur, eşinden oyunda 1 tane kalır; okeyden yalnızca 2, sahte okeyden 2 tane vardır.
+{
+  const room = createTable({ onChange() {}, random, botTime: 1e6, turnTime: 1e6, breakTime: 1e6 });
+  const { table, seats, deal } = room.inspect;
+  const seen = new Set();
+  for (let i = 0; i < 2000; i += 1) {
+    deal();
+    const inPlay = [...table.stock, ...seats.flatMap(seat => seat.hand)];
+    const shown = face(table.indicator, { c: -1, n: 0 });
+    assert.ok(table.indicator < 104, "Sahte okey gösterge olmaz");
+    assert.deepEqual(table.joker, { c: shown.c, n: shown.n === 13 ? 1 : shown.n + 1 });
+    assert.equal(inPlay.length, 105);
+    assert.ok(!inPlay.includes(table.indicator));
+    assert.equal(inPlay.filter(id => id % 52 === table.indicator % 52 && id < 104).length, 1);
+    assert.equal(inPlay.filter(id => face(id, table.joker).wild).length, 2);
+    assert.equal(inPlay.filter(id => face(id, table.joker).fake).length, 2);
+    assert.equal(table.stock.length, 20);
+    seen.add(table.joker.c * 13 + table.joker.n);
+  }
+  assert.equal(seen.size, 52, "Her taş okey olabilir");
+  room.close();
+}
+
 // Kurallar: açılış sınırı, katlama, yandan alma, işlek ve okey cezası, bitiş puanları.
-function setup(folding, hands) {
+function setup(folding, hands, pot = false) {
   const room = createTable({ onChange() {}, random: max => max - 1, botTime: 1e6, turnTime: 1e6, breakTime: 1e6 });
   const { table, seats, act } = room.inspect;
   const players = seats.map((_, index) => ({ id: 'p' + index, token: 't' + index, name: 'P' + index }));
   players.forEach((player, seat) => act(player, { action: 'sit', seat }));
-  act(players[0], { action: 'set', folding, hands: 1 });
+  act(players[0], { action: 'set', folding, hands: 1, pot, teams: false });
   act(players[0], { action: 'start' });
   seats.forEach((seat, index) => { seat.hand = [...hands[index]]; });
   Object.assign(table, { joker, turn: 0, stage: 'discard', melds: [] });
@@ -143,6 +181,17 @@ for (const folding of [true, false]) {
   // Kimse başkasının elini ya da ortadaki taşları göremez.
   assert.equal(JSON.stringify(Object.keys(game.room.view('izleyici'))).includes('hand'), true);
   assert.deepEqual(game.room.view('izleyici').rack, []);
+  game.room.close();
+}
+// Çanak: okeyle bitiren birikeni alır, düz bitiren alamaz.
+for (const last of [J, t(3, 9)]) {
+  const game = setup(true, [[last], [t(1, 2)], [t(1, 4)], [t(1, 5)]], true);
+  Object.assign(game.seats[0], { opened: 'sets' });
+  assert.equal(game.table.pot, 101);
+  game.table.pot = 303;
+  game.play(0, 'discard', { tile: last });
+  const won = last === J;
+  assert.deepEqual([game.table.result.scores[0], game.table.pot, game.table.history[0].won], won ? [-505, 0, 303] : [-101, 303, 0]);
   game.room.close();
 }
 // Taş biterse açan elindekini, çift açan iki katını, açmayan 202 yazar.

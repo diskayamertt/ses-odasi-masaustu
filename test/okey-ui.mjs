@@ -45,7 +45,7 @@ try {
   await ada.locator('#okey-rack [data-tile]').first().waitFor();
   await can.locator('#okey-game').waitFor();
   assert.equal(await can.locator('#okey-mine').isVisible(), false, 'İzleyen taş görmez');
-  assert.match(await ada.locator('#okey-info').textContent(), /Katlamasız · 1\/1/);
+  assert.match(await ada.locator('#okey-info').textContent(), /1\/1\. el · Açış 101/);
   for (const page of [ada, ece, can]) await fits(page);
 
   // Taş sürüklenerek ıstakada yer değiştirir.
@@ -75,12 +75,17 @@ try {
       if (await over(page)) continue;
       await page.locator('#okey-sort-sets').click();
       if (await page.locator('#okey-lay').isEnabled()) {
-        const before = await page.locator('#okey-melds > li').count();
+        const before = await page.locator('#okey-melds [data-meld]').count();
         await page.locator('#okey-lay').click();
-        await page.waitForFunction(count => document.querySelectorAll('#okey-melds > li').length > count, before);
+        await page.waitForFunction(count => document.querySelectorAll('#okey-melds [data-meld]').length > count, before);
       }
-      if (!shown && await ada.locator('#okey-melds > li').count() > 3) {
+      if (!shown && await ada.locator('#okey-melds [data-meld]').count() > 3) {
         shown = true;
+        for (const colors of await ada.locator('#okey-melds [data-meld]').evaluateAll(nodes => nodes.map(node =>
+          [...node.children].map(tile => [tile.className.match(/tas-(kara|mavi|sari|kirmizi)/)[1], tile.querySelector('b').textContent])))) {
+          const group = colors.every(([, number]) => number === colors[0][1]);
+          assert.equal(new Set(colors.map(([color]) => color)).size, group ? colors.length : 1, 'Renkler: ' + colors);
+        }
         for (const [each, name] of [[ada, 'masa'], [ece, 'telefon'], [can, 'izleyen']]) { await fits(each); await shot(each, name); }
       }
       // İşlek taş ilk bırakışta yalnızca uyarır, ikincide atılır.
@@ -99,7 +104,7 @@ try {
   assert.match(await ada.locator('#okey-score-title').textContent(), /Kazanan/);
   assert.equal(await ada.locator('#okey-table tr').count(), 3);
   const own = await ada.locator('#okey-table .toplam td').first().textContent();
-  assert.equal(await ada.locator('#okey-me').textContent(), own + ' puan', 'Ceza iki kez sayılmaz');
+  assert.ok((await ada.locator('#okey-me').textContent()).endsWith('· ' + own + ' puan'), 'Ceza iki kez sayılmaz');
   await shot(ada, 'puan');
   await shot(ece, 'puan-telefon');
 

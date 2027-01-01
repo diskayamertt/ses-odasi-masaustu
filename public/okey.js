@@ -2,13 +2,12 @@
 
 // 101 Okey ekranı. Sunucu masayı yönetir; burada yalnızca ıstakanın dizilişi tutulur.
 function createOkey({ el, send, onChange }) {
-  const { face, readMeld, readPair, extend, findPairs, bestMelds } = globalThis.okeyRules;
-  const size = 36;
+  const { face, readMeld, readPair, grow, standIns, findPairs, bestMelds } = globalThis.okeyRules;
   const colors = ['kara', 'mavi', 'sari', 'kirmizi'];
   const colorNames = ['siyah', 'mavi', 'sarı', 'kırmızı'];
   const narrow = matchMedia('(max-width: 759px)');
   let game = null;
-  let rack = Array(size).fill(null);
+  let rack = [];
   let selected = null;
   let fresh = null;
   let risky = null;
@@ -25,7 +24,8 @@ function createOkey({ el, send, onChange }) {
     node.textContent = text;
     return node;
   };
-  const columns = () => narrow.matches ? 12 : 18;
+  const columns = () => narrow.matches ? 12 : 16;
+  const slots = () => narrow.matches ? 36 : 32;
   const myTurn = () => game?.phase === 'play' && game.you !== null && game.turn === game.you;
   const canPlay = () => myTurn() && game.stage === 'discard';
 
@@ -46,15 +46,14 @@ function createOkey({ el, send, onChange }) {
     } finally { busy = false; }
   }
 
-  // Masadaki okeyin altına yerine geçtiği sayı yazılır.
+  // Masadaki okey, yerine geçtiği taşın rengi ve sayısıyla çizilir; sarı zemin ve yıldız onu belli eder.
   function tile(id, stands = null) {
-    const { c, n, wild, fake } = face(id, game.joker);
+    const own = face(id, game.joker);
+    const { c, n } = stands ?? own;
     const node = make('span', 'tas tas-' + colors[c]);
-    if (wild) {
-      node.classList.add('tas-okey');
-      node.append(make('b', '', String(stands ?? n)), make('i', '', '★'));
-    } else node.append(make('b', '', String(n)), make('i', '', fake ? '◎' : '●'));
-    node.setAttribute('aria-label', wild ? 'Okey' + (stands ? ', ' + stands + ' yerine' : '') : colorNames[c] + ' ' + n + (fake ? ', sahte okey' : ''));
+    node.classList.toggle('tas-okey', own.wild);
+    node.append(make('b', '', String(n)), make('i', '', own.wild ? '★' : own.fake ? '◎' : '●'));
+    node.setAttribute('aria-label', (own.wild ? 'Okey' + (stands ? ', yerine geçtiği taş ' : ' ') : '') + colorNames[c] + ' ' + n + (own.fake ? ', sahte okey' : ''));
     return node;
   }
 
@@ -62,7 +61,7 @@ function createOkey({ el, send, onChange }) {
     const key = game.history.length + ':' + game.indicator + ':' + game.you;
     if (key !== dealt) {
       dealt = key;
-      rack = Array(size).fill(null);
+      rack = Array(slots()).fill(null);
       game.rack.forEach((id, index) => { rack[index] = id; });
       selected = fresh = risky = null;
       if (game.rack.length) arrange(false);
@@ -98,6 +97,7 @@ function createOkey({ el, send, onChange }) {
 
   function place(sets, loose) {
     const width = columns();
+    const size = slots();
     const next = Array(size).fill(null);
     let at = 0;
     for (const set of sets) {
@@ -137,7 +137,7 @@ function createOkey({ el, send, onChange }) {
       let gap = -1;
       for (let step = 1; step < width && gap < 0; step += 1) {
         for (const at of [slot + step, slot - step]) {
-          if (gap < 0 && at >= 0 && at < size && Math.floor(at / width) === row && rack[at] === null) gap = at;
+          if (gap < 0 && at >= 0 && at < rack.length && Math.floor(at / width) === row && rack[at] === null) gap = at;
         }
       }
       if (gap < 0) { rack[from] = rack[slot]; rack[slot] = id; return; }
@@ -149,7 +149,7 @@ function createOkey({ el, send, onChange }) {
 
   // Süren elin cezası henüz toplama girmemiştir.
   const fines = seat => game.phase === 'play' ? seat.fines : 0;
-  const extendable = id => game.melds.some(meld => extend(meld, id, game.joker));
+  const extendable = id => game.melds.some(meld => grow(meld, id, game.joker, game.added));
 
   async function discard(id) {
     if (!canPlay()) return tell(myTurn() ? 'Önce taş çek.' : 'Sıra sende değil.');
@@ -175,36 +175,62 @@ function createOkey({ el, send, onChange }) {
     render();
   }
 
+  const openedText = (seat, mine = false) => !seat.opened ? 'Açmadı' :
+    seat.openedWith + (seat.opened === 'pairs' ? ' çift' : ' ile seri') + (mine ? ' açtın' : ' açtı');
+
+  function renderSeat(node, index) {
+    const seat = game.seats[index];
+    node.classList.toggle('sirada', game.phase === 'play' && game.turn === index);
+    node.classList.toggle('acti', Boolean(seat.opened));
+    const score = seat.total + fines(seat) + ' puan' + (fines(seat) ? ' (ceza ' + seat.fines + ')' : '');
+    node.replaceChildren(make('strong', '', seat.name), make('span', 'acilis', openedText(seat)),
+      make('small', 'sayi', seat.count + ' taş'), make('small', 'sayi', score));
+    if (seat.away) node.append(make('small', '', 'Yerine bot oynuyor'));
+    // Oyun sürerken izleyen biri botun yerine geçebilir.
+    if (seat.bot && game.you === null) {
+      const sit = make('button', 'okey-otur', 'Yerine geç');
+      sit.type = 'button';
+      sit.addEventListener('click', () => void act('sit', { seat: index }));
+      node.append(sit);
+    }
+  }
+
+  // Sıra saat yönünün tersine döner: soldaki sana atar, sen sağdakine atarsın.
   function renderSeats() {
-    const order = game.you === null ? [0, 1, 2, 3] : [3, 2, 1].map(step => (game.you + step) % 4);
-    el.okeySeats.replaceChildren(...order.map(index => {
-      const seat = game.seats[index];
-      const node = make('li', 'okey-kisi');
-      node.classList.toggle('sirada', game.phase === 'play' && game.turn === index);
-      const head = make('p', 'okey-ad');
-      head.append(make('strong', '', seat.name), make('small', 'sayi', seat.total + fines(seat) + ' puan'));
-      const info = make('small', '', [
-        seat.count + ' taş', seat.opened ? (seat.opened === 'pairs' ? 'çift açtı' : 'seri açtı') : 'açmadı',
-        seat.away && 'bot oynuyor', seat.fines && 'ceza ' + seat.fines,
-      ].filter(Boolean).join(' · '));
-      const pile = make('button', 'okey-atilan');
-      pile.type = 'button';
-      if (seat.top !== null) pile.append(tile(seat.top));
-      const mine = myTurn() && game.stage === 'draw' && index === (game.you + 3) % 4;
-      pile.disabled = !mine || seat.top === null;
-      pile.title = mine ? 'Bu taşı al' : seat.name + ' son attığı taş';
-      pile.classList.toggle('alinir', !pile.disabled);
-      pile.addEventListener('click', () => void act('take'));
-      node.append(pile, head, info);
-      // Oyun sürerken izleyen biri botun yerine geçebilir.
-      if (seat.bot && game.you === null) {
-        const sit = make('button', 'okey-otur', 'Yerine geç');
-        sit.type = 'button';
-        sit.addEventListener('click', () => void act('sit', { seat: index }));
-        node.append(sit);
-      }
-      return node;
-    }));
+    const base = game.you ?? 0;
+    const at = step => (base + step) % 4;
+    renderSeat(el.okeyRight, at(1));
+    renderSeat(el.okeyTop, at(2));
+    renderSeat(el.okeyLeft, at(3));
+    el.okeyBottom.hidden = game.you !== null;
+    if (game.you === null) renderSeat(el.okeyBottom, base);
+    for (const [pile, index] of [[el.okeyPileRight, at(1)], [el.okeyPileTop, at(2)]]) {
+      const { top, name } = game.seats[index];
+      pile.replaceChildren(...top === null ? [] : [tile(top)]);
+      pile.title = name + ' son bunu attı';
+    }
+    const before = game.seats[at(3)];
+    const usable = myTurn() && game.stage === 'draw' && before.top !== null;
+    el.okeyTake.disabled = !usable;
+    el.okeyTake.classList.toggle('alinir', usable);
+    el.okeyTake.title = before.name + ' sana bunu attı';
+    el.okeyTake.replaceChildren(make('small', '', game.you === null ? 'Son atılan' : 'Sana atılan'),
+      before.top === null ? make('span', 'bos-tas') : tile(before.top), make('small', '', usable ? 'Al' : ''));
+  }
+
+  const blocks = () => el.okeyMelds.clientWidth >= 760 ? 2 : 1;
+
+  function meldNode(meld) {
+    const node = make('div', 'okey-per');
+    node.dataset.meld = meld.id;
+    node.title = game.seats[meld.seat].name + ' açtı';
+    const stands = standIns(meld, game.joker);
+    node.append(...meld.tiles.map((id, index) => tile(id, stands[index])));
+    node.style.gridTemplateColumns = 'repeat(' + meld.tiles.length + ', 1fr)';
+    node.classList.toggle('uyar', selected !== null && canPlay() && Boolean(game.seats[game.you].opened) &&
+      Boolean(grow(meld, selected, game.joker, game.added)));
+    node.addEventListener('click', event => { if (selected !== null) drop(selected, node, { x: event.clientX }); });
+    return node;
   }
 
   function renderBoard() {
@@ -219,18 +245,40 @@ function createOkey({ el, send, onChange }) {
     joker.append(make('b', '', String(game.joker.n)), make('i', '', '★'));
     joker.setAttribute('aria-label', 'Okey: ' + colorNames[game.joker.c] + ' ' + game.joker.n);
     el.okeyJoker.replaceChildren(joker);
-    const order = { run: 0, set: 1, pair: 2 };
-    el.okeyMelds.replaceChildren(...[...game.melds].sort((a, b) => order[a.type] - order[b.type]).map(meld => {
-      const node = make('li', 'okey-per');
-      node.dataset.meld = meld.id;
-      node.title = game.seats[meld.seat].name + ' açtı';
-      node.append(...meld.tiles.map((id, index) => tile(id, meld.type === 'run' ? meld.from + index : meld.type === 'set' ? meld.n : null)));
-      node.classList.toggle('uyar', selected !== null && canPlay() && Boolean(game.seats[game.you].opened) && Boolean(extend(meld, selected, game.joker)));
-      node.addEventListener('click', event => { if (selected !== null) drop(selected, node, { x: event.clientX }); });
-      return node;
+
+    // Her taş kendi sayısının sütununda durur; perler sığdıkları ilk satıra yerleşir.
+    const columnsOfRows = Array.from({ length: blocks() }, () => []);
+    for (const meld of game.melds) {
+      if (meld.type === 'pair') continue;
+      const length = meld.tiles.length;
+      const from = meld.type === 'run' ? meld.from : Math.min(meld.n, 14 - length);
+      const fits = row => row.melds.every(other => from > other.to + 1 || from + length < other.from);
+      let target = null;
+      for (const rows of columnsOfRows) target ??= rows.find(fits);
+      if (!target) {
+        target = { melds: [] };
+        columnsOfRows.reduce((a, b) => b.length < a.length ? b : a).push(target);
+      }
+      target.melds.push({ from, to: from + length - 1, meld });
+    }
+    el.okeyMelds.replaceChildren(...columnsOfRows.map(rows => {
+      const block = make('div', 'okey-blok');
+      block.append(...rows.map(row => {
+        const line = make('div', 'okey-sira');
+        line.append(...row.melds.map(({ from, to, meld }) => {
+          const node = meldNode(meld);
+          node.style.gridColumn = from + ' / ' + (to + 1);
+          return node;
+        }));
+        return line;
+      }));
+      return block;
     }));
+    const pairs = game.melds.filter(meld => meld.type === 'pair');
+    el.okeyPairs.replaceChildren(...pairs.map(meldNode));
+    el.okeyPairBox.hidden = !pairs.length;
     el.okeyEmpty.hidden = game.melds.length > 0;
-    el.okeyEmpty.textContent = 'Henüz kimse açmadı. Açmak için ' + game.points + ' sayı ya da ' + game.pairs + ' çift gerekiyor.';
+    el.okeyEmpty.textContent = 'Henüz kimse açmadı.';
   }
 
   function renderRack() {
@@ -270,18 +318,19 @@ function createOkey({ el, send, onChange }) {
     el.okeyLayPairs.hidden = opened === 'sets';
     el.okeyLayPairs.textContent = opened ? 'Çift aç' : 'Çift aç ' + pairs.length + '/' + game.pairs;
     el.okeyLayPairs.disabled = !play || !pairs.length || (!opened && pairs.length < game.pairs);
+    if (!opened && pairs.length < 3) el.okeyLayPairs.hidden = true;
     el.okeyReturn.hidden = game.taken === null;
-    const top = game.seats[game.you].top;
-    el.okeyDrop.replaceChildren(top === null ? make('small', '', 'Taş at') : tile(top));
+    const { top, name } = { top: game.seats[game.you].top, name: game.seats[(game.you + 1) % 4].name };
+    el.okeyDrop.replaceChildren(make('small', '', 'Taş at'), top === null ? make('span', 'bos-tas') : tile(top), make('small', '', ''));
+    el.okeyDrop.title = 'Attığın taş ' + name + ' oyuncusuna gider';
     el.okeyDrop.classList.toggle('alinir', play);
   }
 
   function renderBar() {
     if (!game) return;
     const playing = game.phase === 'play';
-    el.okeyInfo.textContent = (game.folding ? 'Katlamalı' : 'Katlamasız') + ' · ' +
-      Math.min(game.hand + (playing ? 1 : 0), game.hands) + '/' + game.hands + '. el' +
-      (playing ? ' · Açış ' + game.points + ' ya da ' + game.pairs + ' çift' : '');
+    el.okeyInfo.textContent = Math.min(game.hand + (playing ? 1 : 0), game.hands) + '/' + game.hands + '. el' +
+      (playing ? ' · Açış ' + game.points + ' ya da ' + game.pairs + ' çift' : '') + (game.usePot ? ' · Çanak ' + game.pot : '');
     const { event } = game;
     const who = event && event.seat !== null ? (event.seat === game.you ? 'Sen: ' : game.seats[event.seat].name + ' ') : '';
     const turn = !playing ? '' : myTurn() ? (game.stage === 'draw' ? 'Sıra sende: taş çek ya da yandan al.' :
@@ -298,30 +347,38 @@ function createOkey({ el, send, onChange }) {
     el.okeyScores.hidden = !show;
     if (!show) return;
     const finished = game.phase === 'over';
-    const best = Math.min(...game.seats.map(seat => seat.total));
-    const winners = game.seats.filter(seat => seat.total === best).map(seat => seat.name);
-    el.okeyScoreTitle.textContent = finished ? 'Oyun bitti. Kazanan: ' + winners.join(', ') : game.phase === 'between' ?
+    // Eşlide karşılıklı oturanlar yan yana yazılır ve toplamları birleşir.
+    const order = game.teams ? [0, 2, 1, 3] : [0, 1, 2, 3];
+    const team = index => game.teams ? game.seats[index].total + game.seats[(index + 2) % 4].total : game.seats[index].total;
+    const best = Math.min(...order.map(team));
+    const winners = order.filter(index => team(index) === best).map(index => game.seats[index].name);
+    el.okeyScoreTitle.textContent = finished ? 'Oyun bitti. Kazanan: ' + winners.join(game.teams && winners.length === 2 ? ' ve ' : ', ') : game.phase === 'between' ?
       (game.result.winner === null ? 'Kimse bitiremedi' : game.seats[game.result.winner].name + ' eli bitirdi') : 'Puan durumu';
-    const row = (label, cells, tag = 'td') => {
+    const row = (label, cells, tag = 'td', span = 1) => {
       const line = make('tr');
       const head = make('th', '', label);
       head.scope = 'row';
       line.append(head, ...cells.map(cell => {
         const node = make(tag, '', String(cell));
         if (tag === 'th') node.scope = 'col';
+        if (span > 1) node.colSpan = span;
         return node;
       }));
       return line;
     };
-    const total = row('Toplam', game.seats.map(seat => seat.total));
-    total.className = 'toplam';
-    total.querySelectorAll('td').forEach((cell, index) => cell.classList.toggle('onde', game.history.length > 0 && game.seats[index].total === best));
-    el.okeyTable.replaceChildren(row('El', game.seats.map(seat => seat.name), 'th'),
-      ...game.history.map((entry, index) => row(String(index + 1), entry.scores)), total);
+    const total = row('Toplam', order.map(index => game.seats[index].total));
+    const sums = game.teams ? row('Takım', [team(0), team(1)], 'td', 2) : total;
+    sums.querySelectorAll('td').forEach((cell, index) => cell.classList.toggle('onde', game.history.length > 0 && team(game.teams ? index : order[index]) === best));
+    total.classList.add('toplam');
+    sums.classList.add('toplam');
+    el.okeyTable.replaceChildren(row('El', order.map(index => game.seats[index].name), 'th'),
+      ...game.history.map((entry, index) => row(String(index + 1), order.map(seat => entry.scores[seat] + (entry.won && entry.winner === seat ? ' (çanak)' : '')))), total, ...game.teams ? [sums] : []);
+    el.okeyPot.textContent = game.usePot ? 'Çanakta ' + game.pot + ' puan var.' : '';
     el.okeyNext.hidden = game.you === null || game.phase === 'play';
     el.okeyNext.textContent = finished ? 'Yeniden oyna' : 'Sıradaki el';
     el.okeyLobbyBack.hidden = !finished || game.you === null;
     el.okeyScoreClose.hidden = game.phase !== 'play';
+    el.okeyStand.hidden = game.you === null;
     tick();
   }
 
@@ -333,12 +390,14 @@ function createOkey({ el, send, onChange }) {
       button.type = 'button';
       button.disabled = !seat.bot && !mine;
       button.addEventListener('click', () => void (mine ? act('stand') : act('sit', { seat: index })));
-      node.append(button, make('small', '', seat.bot ? 'Boş kalırsa ' + seat.name + ' oynar' : 'Hazır'));
+      node.append(button, make('small', '', (game.teams ? 'Takım ' + (index % 2 + 1) + ' · ' : '') + (seat.bot ? 'Boş kalırsa ' + seat.name + ' oynar' : 'Hazır')));
       return node;
     }));
     const seated = game.you !== null;
     for (const input of el.okeySettings.elements) input.disabled = !seated;
-    for (const input of el.okeySettings.querySelectorAll('[name="folding"]')) input.checked = (input.value === 'true') === game.folding;
+    for (const [name, value] of [['folding', game.folding], ['teams', game.teams], ['pot', game.usePot]]) {
+      for (const input of el.okeySettings.querySelectorAll('[name="' + name + '"]')) input.checked = (input.value === 'true') === value;
+    }
     for (const input of el.okeySettings.querySelectorAll('[name="hands"]')) input.checked = Number(input.value) === game.hands;
     el.okeyStart.disabled = !seated;
     el.okeyStart.textContent = seated ? 'Oyunu başlat' : 'Oynamak için bir yere otur';
@@ -356,7 +415,7 @@ function createOkey({ el, send, onChange }) {
     el.okeyMine.hidden = !seated;
     if (seated) {
       const own = game.seats[game.you];
-      el.okeyMe.textContent = own.total + fines(own) + ' puan' + (fines(own) ? ' (ceza ' + own.fines + ')' : '');
+      el.okeyMe.textContent = openedText(own, true) + ' · ' + (own.total + fines(own)) + ' puan' + (fines(own) ? ' (ceza ' + own.fines + ')' : '');
       el.okeyMine.classList.toggle('sirada', myTurn());
       renderRack();
     }
@@ -421,6 +480,7 @@ function createOkey({ el, send, onChange }) {
     else drop(selected, el.okeyDrop);
   });
   el.okeyStock.addEventListener('click', () => void act('draw'));
+  el.okeyTake.addEventListener('click', () => void act('take'));
   el.okeyReturn.addEventListener('click', () => void act('return'));
   el.okeyBack.addEventListener('click', () => void act('back'));
   el.okeyLay.addEventListener('click', () => void act('lay', { groups: groups().melds.map(meld => meld.tiles) }));
@@ -435,8 +495,14 @@ function createOkey({ el, send, onChange }) {
   el.okeyStand.addEventListener('click', () => void act('stand'));
   for (const button of [el.okeyClose, el.okeyEnd]) button.addEventListener('click', () => void act('close'));
   el.okeySettings.addEventListener('submit', event => event.preventDefault());
-  el.okeySettings.addEventListener('change', event => void act('set', event.target.name === 'folding' ?
-    { folding: event.target.value === 'true' } : { hands: Number(event.target.value) }));
+  el.okeySettings.addEventListener('change', event => void act('set', event.target.name === 'hands' ?
+    { hands: Number(event.target.value) } : { [event.target.name]: event.target.value === 'true' }));
+  let shownBlocks = 1;
+  new ResizeObserver(() => {
+    if (!game?.joker || el.okeyPanel.hidden || blocks() === shownBlocks) return;
+    shownBlocks = blocks();
+    render();
+  }).observe(el.okeyMelds);
   narrow.addEventListener('change', () => { if (game?.rack.length) { arrange(false); render(); } });
 
   return {

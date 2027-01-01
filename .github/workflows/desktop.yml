@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: v2.5.0 sürümünü yayınla
+        description: v2.6.0 sürümünü yayınla
         type: boolean
         default: false
 permissions:
@@ -114,19 +114,19 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          win=dist/Sedir-2.5.0-win-x64.exe
-          arm=dist/Sedir-2.5.0-mac-arm64.dmg
-          intel=dist/Sedir-2.5.0-mac-x64.dmg
+          win=dist/Sedir-2.6.0-win-x64.exe
+          arm=dist/Sedir-2.6.0-mac-arm64.dmg
+          intel=dist/Sedir-2.6.0-mac-x64.dmg
           for asset in "$win" "$win.blockmap" dist/latest.yml "$arm" "$intel"; do test -s "$asset"; done
           cat > release-notes.md <<'NOTES'
-          ## v2.5.0
+          ## v2.6.0
 
-          - **101 Okey**: dört kişilik masa. Eksik oyuncuların yerine bot oynar, ayrılanın yerini izleyen biri alabilir.
-          - Katlamalı ya da katlamasız, 1–11 el seçilir; her elin puanı tabloda durur.
-          - Bağırınca ses patlamaz: mikrofon sesi dengelenir ve daha yüksek kalitede gider.
+          - 101 masası yenilendi: oyuncular solunda, karşında ve sağında durur; sana atılan taş ıstakanın yanında görünür.
+          - Kimin kaçla açtığı yazar. Masadaki okey, yerine geçtiği taşın rengini gösterir.
+          - **Çanak** ve **eşli oyun** eklendi. Bir turda aynı perin bir ucuna en çok 2, toplam 3 taş işlenir.
 
           Windows x64, Apple Silicon ve Intel Mac paketleri mevcut. Paketler yayıncı sertifikasıyla imzalanmadığından işletim sistemi ilk açılışta uyarı gösterebilir.
           NOTES
-          gh release create v2.5.0 "$win#Windows x64" "$arm#macOS Apple Silicon" "$intel#macOS Intel" "$win.blockmap" dist/latest.yml --target "$GITHUB_SHA" --title 'Sedir v2.5.0' --notes-file release-notes.md --draft
-          test "$(gh release view v2.5.0 --json assets --jq '.assets | length')" -eq 5
-          gh release edit v2.5.0 --draft=false --latest
+          gh release create v2.6.0 "$win#Windows x64" "$arm#macOS Apple Silicon" "$intel#macOS Intel" "$win.blockmap" dist/latest.yml --target "$GITHUB_SHA" --title 'Sedir v2.6.0' --notes-file release-notes.md --draft
+          test "$(gh release view v2.6.0 --json assets --jq '.assets | length')" -eq 5
+          gh release edit v2.6.0 --draft=false --latest

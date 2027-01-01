@@ -71,6 +71,33 @@ export function extend(meld, id, joker, side = 'end') {
   return side === 'start' ? ends[1] ?? ends[0] : ends[0] ?? ends[1];
 }
 
+// Bir turda aynı perin bir ucuna en çok 2, iki ucuna toplam 3 taş işlenir.
+// added: o tur işlenenler, { perNo: { start, end } }.
+export function grow(meld, id, joker, added = {}, side = 'end') {
+  const done = added[meld.id] ?? { start: 0, end: 0 };
+  if (done.start + done.end >= 3) return null;
+  for (const at of side === 'start' ? ['start', 'end'] : ['end', 'start']) {
+    if (done[at] >= 2) continue;
+    const grown = extend(meld, id, joker, at);
+    const placed = grown?.type === 'run' && grown.from < meld.from ? 'start' : 'end';
+    if (grown && (grown.type === 'set' || placed === at)) return { meld: grown, added: { ...added, [meld.id]: { ...done, [at]: done[at] + 1 } } };
+  }
+  return null;
+}
+
+// Masadaki okeyin yerine geçtiği taşlar. Grupta eksik renklerden biri gösterilir.
+export function standIns(meld, joker) {
+  const tiles = meld.tiles.map(id => face(id, joker));
+  const free = [0, 1, 2, 3].filter(c => !tiles.some(tile => !tile.wild && tile.c === c));
+  return tiles.map((tile, index) => {
+    if (!tile.wild) return null;
+    if (meld.type === 'run') return { c: meld.c, n: meld.from + index };
+    if (meld.type === 'set') return { c: free.shift(), n: meld.n };
+    const mate = tiles[1 - index];
+    return { c: mate.c, n: mate.n };
+  });
+}
+
 export function handPoints(ids, joker) {
   return ids.reduce((sum, id) => sum + (face(id, joker).wild ? 101 : face(id, joker).n), 0);
 }
@@ -168,4 +195,4 @@ export function bestMelds(ids, joker, goal = 'points') {
   return { melds, points: melds.reduce((sum, meld) => sum + meld.points, 0), used: melds.reduce((sum, meld) => sum + meld.tiles.length, 0) };
 }
 
-globalThis.okeyRules = { openingPoints, openingPairs, face, readMeld, readPair, extend, handPoints, findPairs, bestMelds };
+globalThis.okeyRules = { openingPoints, openingPairs, face, readMeld, readPair, extend, grow, standIns, handPoints, findPairs, bestMelds };
