@@ -20,3 +20,11 @@ Oda 15 dakika boş kalınca sunucu uyur, sonraki ilk giriş yaklaşık bir dakik
 Yazılı sohbet ve video sırası oda boşalınca silinir. Bağlantıyı bilen herkes girebilir.
 `ROOM_SECRET` değeri değişirse eski davetler geçersiz olur. Ses ve görüntü sunucudan
 geçmez, katılanlar arasında doğrudan aktarılır.
+
+## Ses aygıtları ve çoklu ekran paylaşımı
+
+Oda içindeki Ayarlar → Ses bölümünden mikrofonu ve desteklenen tarayıcılarda hoparlörü seçebilirsin. Tercih aynı site için saklanır. Gömülü harici oynatıcı sistem çıkışını kullanabilir.
+
+Her katılımcı bir ekran yayınlayabilir. Küçük görüntüye basarak ana görüntüyü ve dinlediğin yayını değiştir. Konuşma sesleri devam eder. İzleyicinin “Bende kapat” seçimi tüm ekran yayınlarının kendisine iletimini keser.
+
+Yayın sayısı için ek sınır yoktur. Doğrudan WebRTC bağlantılarında her yayıncı her izleyiciye ayrı akış gönderir. N kişide K yayın için en fazla K × (N − 1) görüntü akışı oluşur. Küçük önizlemeler de görüntü alır. Ağ veya işlemci zorlandığında yayın ayarlarından kare hızını düşürebilirsin.

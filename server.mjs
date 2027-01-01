@@ -390,13 +390,13 @@ const server = createServer(async (req, res) => {
       if (!['screen', 'music'].includes(body.kind) || typeof body.active !== 'boolean') {
         throw error(400, 'Geçersiz medya durumu.');
       }
-      const owner = [...member.room.members.values()].find(person => person[body.kind]);
-      if (body.active && owner && owner !== member) {
-        throw error(409, body.kind === 'screen' ? 'Şu anda başka biri ekranını paylaşıyor.' : 'Şu anda başka biri müzik paylaşıyor.');
+      const active = [...member.room.members.values()].filter(person => person[body.kind]);
+      if (body.kind === 'music' && body.active && !member.music && active.length) {
+        throw error(409, 'Şu anda başka biri müzik paylaşıyor.');
       }
       if (body.kind === 'screen' && body.active && !member.screen) member.screenSince = Date.now();
       // Yeni yayın ya da dosya herkese açık başlar; önceki "bende kapat" seçimi sürmez.
-      if (body.active && !member[body.kind]) {
+      if (body.active && !active.length) {
         for (const person of member.room.members.values()) person.hide = { ...person.hide, [body.kind]: false };
       }
       member[body.kind] = body.active;
