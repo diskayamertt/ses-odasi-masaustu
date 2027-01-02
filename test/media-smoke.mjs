@@ -300,7 +300,7 @@ try {
   await host.locator('#music-file').setInputFiles({ name: 'test-tone.wav', mimeType: 'audio/wav', buffer: tone() });
   await host.locator('#music-start').click();
   await guest.getByText('Ada ses dosyası çalıyor.', { exact: true }).waitFor({ state: 'visible', timeout: 10_000 });
-  const audible = await guest.evaluate(async () => {
+  const hearRemote = () => guest.evaluate(async () => {
     const track = document.querySelectorAll('#audio audio')[1].srcObject.getAudioTracks()[0];
     const context = new AudioContext();
     const source = context.createMediaStreamSource(new MediaStream([track]));
@@ -321,6 +321,7 @@ try {
       await context.close();
     }
   });
+  const audible = await hearRemote();
   assert.equal(audible, true, 'The remote music track contains audible samples');
   await guest.locator('#hide-music').click();
   await waitSent('music', false);
@@ -331,6 +332,34 @@ try {
   assert.equal(await guest.locator('#audio audio').nth(1).evaluate(audio => audio.muted), false);
   await host.locator('#music-stop').click();
   await guest.getByText('Ada ses dosyası çalıyor.', { exact: true }).waitFor({ state: 'hidden' });
+  await host.click('#fx-open');
+  await host.locator('#fx-location',{hasText:'Sunucuda'}).waitFor();
+  await host.setInputFiles('#fx-file',{ name:'Deneme.wav', mimeType:'audio/wav', buffer:tone() });
+  await host.click('#fx-save');
+  await host.locator('.fx-card').waitFor();
+  await guest.click('#fx-open');
+  await guest.locator('#fx-count',{hasText:'0 / 16'}).waitFor();
+  assert.equal(await guest.locator('.fx-card').count(),0);
+  await guest.keyboard.press('Escape');
+  await host.getByRole('button',{name:'Önizle · Deneme'}).click();
+  await host.locator('#fx-message',{hasText:'Önizleme'}).waitFor();
+  await waitSent('music',false);
+  await host.click('#fx-stop');
+  await host.getByRole('button',{name:'Odada çal · Deneme'}).click();
+  await host.locator('#fx-message',{hasText:'Odada çalıyor'}).waitFor();
+  assert.ok(await hearRemote(),'remote effect audio');
+  await host.click('#fx-stop');
+  await waitSent('music',false);
+  await host.keyboard.press('Escape');
+  await host.reload();
+  await host.click('#listen');
+  await host.click('#fx-open');
+  await host.getByRole('button',{name:'Odada çal · Deneme'}).waitFor();
+  const removeEffect = host.getByRole('button',{name:'Sil · Deneme'});
+  await removeEffect.click();
+  await removeEffect.click();
+  await host.locator('#fx-count',{hasText:'0 / 16'}).waitFor();
+  console.log('PASS: server effect isolation, preview, live audio, restore and delete');
   await guest.setViewportSize({ width: 390, height: 844 });
   assert.equal(await guest.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   console.log('PASS: volume, live stage, stream quality settings, stereo stream sound, hiding a stream, video or file for yourself, fullscreen and its fallback, chat, synchronized video and queue, remote music samples, and mobile layout.');
