@@ -41,6 +41,28 @@ try {
   assert.equal(await page.evaluate(()=>roomUrl(session.room,true)),link);
   assert.equal(await page.getAttribute('html','data-theme'),'light');
   await page.selectOption('#room .theme select','dark');
+  const notify = value => app.evaluate(({BrowserWindow}, payload) => {
+    BrowserWindow.getAllWindows()[0].webContents.send('update:status',payload);
+  },value);
+  const badge = page.locator('#room-update');
+  assert.equal(await badge.isVisible(),false);
+  await notify({message:'Yeni sürüm indiriliyor, %65',percent:65,action:''});
+  await badge.click();
+  assert.equal(await badge.innerText(),'%65');
+  assert.equal(await page.locator('#update-progress').evaluate(p=>p.value),65);
+  assert.equal(await page.isVisible('#update-now'),false);
+  await notify({message:'Sedir hazır.',action:'Güncelle ve yeniden başlat',hosting:true});
+  await page.locator('#update-detail',{hasText:'herkes için kapanacak'}).waitFor();
+  await page.click('#update-later');
+  await page.locator('#update-panel').waitFor({state:'hidden'});
+  await badge.click();
+  assert.equal(await page.innerText('#update-now'),'Güncelle ve yeniden başlat');
+  // Geliştirme çalıştırmasında kurulum yok. Yetkili IPC çağrısı yine de tamamlanmalı.
+  await page.click('#update-now');
+  await page.locator('#update-panel').waitFor({state:'hidden'});
+  await notify({message:'',action:''});
+  await badge.waitFor({state:'hidden'});
+  console.log('PASS: update percentage, ready state, host warning, defer and room IPC');
   for (const field of ['#quick-input','#quick-output']) {
     await page.waitForSelector(field);
     await page.waitForSelector(field + ' option',{state:'attached'});

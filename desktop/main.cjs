@@ -339,8 +339,11 @@ async function startHost() {
 
 function showUpdate(changes = {}) {
   Object.assign(update, changes);
-  if (!activeRoom && launcher && !launcher.webContents.isDestroyed()) {
-    launcher.webContents.send('update:status', { version: app.getVersion(), message: update.message, action: update.action });
+  if (launcher && !launcher.isDestroyed() && !launcher.webContents.isDestroyed()) {
+    launcher.webContents.send('update:status', {
+      version: app.getVersion(), message: update.message, action: update.action,
+      percent: update.percent, hosting: Boolean(host),
+    });
   }
 }
 
@@ -348,16 +351,18 @@ function showUpdate(changes = {}) {
 function watchWindowsUpdates() {
   const { autoUpdater } = require('electron-updater');
   autoUpdater.on('download-progress', ({ percent }) => {
-    showUpdate({ message: 'Yeni sürüm indiriliyor, %' + Math.round(percent), action: '', run: null });
+    const progress = Math.max(0, Math.min(100, Math.round(percent) || 0));
+    showUpdate({ message: 'Yeni sürüm indiriliyor, %' + progress, percent: progress, action: '', run: null });
   });
   autoUpdater.on('update-downloaded', ({ version }) => showUpdate({
-    message: 'Sedir ' + version + ' hazır.', action: 'Güncelle ve yeniden başlat',
+    message: 'Sedir ' + version + ' hazır.', percent: null, action: 'Güncelle ve yeniden başlat',
     run: async () => {
       if (windows.size || host) {
         const { response } = await dialog.showMessageBox(launcher, {
           type: 'question', title: 'Güncelle', message: 'Güncelleme açık odandan çıkarır.',
-          detail: 'Odayı sen açtıysan oda herkes için kapanır. Şimdi güncellemezsen yeni sürüm uygulamayı kapatınca kurulur.',
-          buttons: ['Şimdi güncelle', 'Sonra'], defaultId: 1, cancelId: 1, noLink: true,
+          detail: (host ? 'Bu bilgisayarda açtığın oda herkes için kapanacak. ' : '') +
+            'Ertelersen yeni sürüm uygulamayı kapatınca kurulur.',
+          buttons: ['Şimdi güncelle', 'Daha sonra'], defaultId: 1, cancelId: 1, noLink: true,
         });
         if (response !== 0) return;
       }
@@ -366,7 +371,7 @@ function watchWindowsUpdates() {
     },
   }));
   // Bağlantı yoksa sessizce geçilir; sonraki denetimde yeniden denenir.
-  autoUpdater.on('error', () => showUpdate({ message: '', action: '', run: null }));
+  autoUpdater.on('error', () => showUpdate({ message: '', percent: null, action: '', run: null }));
   let busy = false;
   return async () => {
     if (busy || update.run) return;
@@ -432,8 +437,8 @@ function showLauncher() {
   launcher.on('closed', () => { releaseRoom(); launcher = null; void stopHost(); });
   contents.on('did-finish-load', () => {
     contents.navigationHistory.clear();
+    showUpdate();
     if (!activeRoom) {
-      showUpdate();
       status(lastStatus.message, lastStatus.busy);
     }
   });
@@ -501,7 +506,17 @@ app.whenReady().then(() => {
   }));
   ipcMain.handle('rooms:list', launcherOnly(savedRooms));
   ipcMain.handle('rooms:forget', launcherOnly(async href => saveRooms((await savedRooms()).filter(item => item !== href))));
-  ipcMain.handle('update:run', launcherOnly(() => update.run?.()));
+  let applying = false;
+  async function runUpdate() {
+    if (applying || !update.run) return;
+    applying = true;
+    try { await update.run(); } finally { applying = false; }
+  }
+  ipcMain.handle('update:run', launcherOnly(runUpdate));
+  ipcMain.handle('room:update', event => {
+    if (!isRoom(event)) throw Error('İstek reddedildi.');
+    return runUpdate();
+  });
   showLauncher();
   startUpdates();
   app.on('activate', showLauncher);

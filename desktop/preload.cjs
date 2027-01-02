@@ -7,6 +7,8 @@ if (process.isMainFrame) {
   if (config && (location.protocol === 'file:' || location.hostname === '127.0.0.1')) {
     contextBridge.exposeInMainWorld('sedirDesktop', {
       ...config,
+      onUpdate: callback => { ipcRenderer.on('update:status', (_event, value) => callback(value)); },
+      update: () => ipcRenderer.invoke('room:update'),
       home: () => ipcRenderer.send('room:home'),
       setTheme: (value, mode) => ipcRenderer.send('ui:theme', value, mode),
       profile: name => ipcRenderer.invoke('fx:profile', name),
