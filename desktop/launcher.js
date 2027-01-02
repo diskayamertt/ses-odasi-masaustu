@@ -1,4 +1,25 @@
 'use strict';
+// Tema tercihini bu cihazda sakla. Sistem seçiliyse işletim sistemini izle.
+(() => {
+  const scheme = matchMedia('(prefers-color-scheme: dark)');
+  const fields = document.querySelectorAll('.theme select');
+  let preference = 'system';
+  try { preference = localStorage.getItem('sedir-theme') || 'system'; } catch {}
+  function render() {
+    const mode = ['dark', 'light'].includes(preference) ? preference : scheme.matches ? 'dark' : 'light';
+    document.documentElement.dataset.theme = mode;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', mode === 'dark' ? '#10111c' : '#f2f3fb');
+    for (const field of fields) field.value = preference;
+  }
+  for (const field of fields) field.addEventListener('change', () => {
+    preference = field.value;
+    try { localStorage.setItem('sedir-theme', preference); } catch {}
+    render();
+  });
+  scheme.addEventListener('change', render);
+  render();
+})();
+
 
 const byId = id => document.getElementById(id);
 const start = byId('start');

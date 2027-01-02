@@ -100,7 +100,7 @@ function configurePermissions() {
 
 function makeWindow(options = {}, preload, preferences = {}) {
   const win = new BrowserWindow({
-    backgroundColor: '#14252A', title: 'Sedir',
+    backgroundColor: '#191b2a', title: 'Sedir',
     ...options,
     webPreferences: { preload, nodeIntegration: false, contextIsolation: true, sandbox: true, ...preferences },
   });
@@ -374,7 +374,7 @@ function startUpdates() {
 
 function showLauncher() {
   if (launcher && !launcher.isDestroyed()) return launcher.focus();
-  launcher = makeWindow({ width: 610, height: 530, minWidth: 425, minHeight: 475 }, join(__dirname, 'preload.cjs'));
+  launcher = makeWindow({ width: 610, height: 680, minWidth: 425, minHeight: 475 }, join(__dirname, 'preload.cjs'));
   launcher.webContents.on('will-navigate', event => event.preventDefault());
   launcher.on('close', event => {
     if (!host?.url || stopping) return;
