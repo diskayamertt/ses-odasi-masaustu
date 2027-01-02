@@ -104,6 +104,17 @@
       <header class="ust">
         <p class="durum"><span class="nokta" id="status-dot"></span><span id="status" aria-live="polite"></span></p>
         <button id="retry" type="button" hidden><svg class="ikon" aria-hidden="true"><use href="#i-refresh"/></svg>Bağlantıyı yenile</button>
+        <button id="room-update" type="button" hidden popovertarget="update-panel">
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+          <span></span>
+        </button>
+        <section id="update-panel" popover aria-labelledby="update-message">
+          <h2 id="update-message"></h2>
+          <progress id="update-progress" max="100" aria-label="İndirme ilerlemesi"></progress>
+          <p id="update-detail"></p>
+          <button type="button" class="ana" id="update-now"></button>
+          <button type="button" id="update-later" popovertarget="update-panel" popovertargetaction="hide">Daha sonra</button>
+        </section>
         <label class="theme" title="Görünüm"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2" fill="none"/><path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor"/></svg><select aria-label="Tema"><option value="system">Sistem</option><option value="light">Gündüz</option><option value="dark">Gece</option></select></label>
         <button id="side-toggle" class="yalin" type="button" title="Sohbeti gizle" aria-label="Sohbeti gizle"><svg class="ikon" aria-hidden="true"><use href="#i-side"/></svg><span id="side-badge" class="sayac" hidden></span></button>
         <div id="manual-invite" hidden><label for="invite-url">Davet bağlantısı</label><input id="invite-url" readonly></div>

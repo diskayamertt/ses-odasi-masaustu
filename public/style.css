@@ -139,6 +139,17 @@ input[type="range"] { min-width: 0; height: 24px; margin: 0; accent-color: var(-
 .nokta { width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--vurgu); flex: none; }
 .nokta.live { background: #6FC7A6; border-color: #6FC7A6; }
 .ust .uyari, #manual-invite { width: 100%; }
+#room-update { display:inline-flex; align-items:center; gap:6px; min-height:36px; padding:0 10px; border-radius:12px; font:650 13px system-ui; font-variant-numeric:tabular-nums; color:#ffcf70; background:color-mix(in srgb,currentColor 12%,var(--panel)); border:1px solid color-mix(in srgb,currentColor 30%,transparent); }
+[data-theme="light"] #room-update { color:#865000; }
+#room-update.ready { color:var(--good); }
+#room-update:hover { border-color:currentColor; }
+#update-panel { position:fixed; inset:auto; margin:0; width:min(320px,calc(100vw - 20px)); box-sizing:border-box; padding:18px; border:1px solid var(--cizgi); border-radius:18px; background:var(--panel); color:var(--metin); box-shadow:var(--shadow); }
+#update-panel:popover-open { display:grid; gap:10px; }
+#update-message { font-size:17px; margin:0; }
+#update-detail { color:var(--soluk); font-size:14px; line-height:1.5; margin:0 0 4px; }
+#update-progress { width:100%; height:9px; accent-color:var(--brand); }
+#update-panel button { width:100%; min-height:38px; font-size:14px; }
+#update-later { background:var(--yuzey); color:var(--metin); }
 #manual-invite { padding-bottom: 8px; }
 .susturuldu { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; border-radius: 12px; background: #3A2429; color: var(--hata); }
 .susturuldu span { flex: 1; }

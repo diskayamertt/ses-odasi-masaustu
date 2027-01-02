@@ -33,6 +33,47 @@ const el = Object.fromEntries([...document.querySelectorAll('[id]')].map(node =>
   node.id.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase()), node,
 ]));
 const inviteId = () => new URL(location.href).searchParams.get('oda');
+if (window.sedirDesktop?.onUpdate) {
+  const desktop = window.sedirDesktop;
+  const badge = el.roomUpdate, panel = el.updatePanel;
+  function positionUpdate() {
+    const rect = badge.getBoundingClientRect();
+    panel.style.top = (rect.bottom + 8) + 'px';
+    panel.style.right = Math.max(10, Math.min(innerWidth - 330, innerWidth - rect.right)) + 'px';
+  }
+  panel.addEventListener('beforetoggle', event => {
+    if (event.newState === 'open') positionUpdate();
+  });
+  window.addEventListener('resize', () => {
+    if (panel.matches(':popover-open')) positionUpdate();
+  });
+  desktop.onUpdate(({message, action, percent, hosting}) => {
+    badge.hidden = !message;
+    if (!message) {
+      if (panel.matches(':popover-open')) panel.hidePopover();
+      return;
+    }
+    const ready = Boolean(action);
+    badge.classList.toggle('ready', ready);
+    badge.title = badge.ariaLabel = el.updateMessage.textContent = message;
+    badge.querySelector('span').textContent = ready ? 'Yeni sürüm' : '%' + percent;
+    el.updateProgress.hidden = ready;
+    el.updateProgress.value = percent ?? 0;
+    el.updateNow.hidden = !ready;
+    el.updateNow.textContent = action;
+    el.updateDetail.textContent = !ready ? 'İndirme sürerken sohbete devam edebilirsin.'
+      : desktop.platform === 'darwin' ? 'Mac paketini GitHub üzerinden indirebilirsin.'
+      : hosting ? 'Şimdi güncellersen bu bilgisayarda açtığın oda herkes için kapanacak.'
+      : 'Şimdi güncellersen odadan ayrılırsın. Ertelersen uygulamayı kapatınca güncelleme kurulur.';
+    if (panel.matches(':popover-open')) positionUpdate();
+  });
+  el.updateNow.onclick = async () => {
+    el.updateNow.disabled = true;
+    try { await desktop.update(); panel.hidePopover(); }
+    catch { el.updateDetail.textContent = 'Güncelleme başlatılamadı. Tekrar dene.'; }
+    finally { el.updateNow.disabled = false; }
+  };
+}
 const publicHost = window.sedirDesktop?.remote ?? (() => {
   if (location.hostname !== '127.0.0.1') return null;
   const value = new URLSearchParams(location.search).get('yayin');
