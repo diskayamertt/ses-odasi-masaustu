@@ -10,10 +10,10 @@ const { once } = require('node:events');
 const files = new Map([
   ['index.html', 'text/html'], ['style.css', 'text/css'], ['simge.svg', 'image/svg+xml'],
   ['rnnoise.wasm', 'application/wasm'],
-  ...['app.js', 'video.js', 'chat.js', 'voice.js', 'cues.js', 'okey.js', 'okey-rules.mjs']
+  ...['board.js', 'app.js', 'video.js', 'chat.js', 'voice.js', 'cues.js', 'okey.js', 'okey-rules.mjs']
     .map(file => [file, 'text/javascript']),
 ]);
-const routes = /^\/api\/(join|leave|poll|ice|signal|watch|chat|okey|media|hide|silence|mute)$/;
+const routes = /^\/api\/(join|leave|poll|ice|signal|watch|chat|okey|media|hide|silence|mute|effects)$/;
 
 async function roomClient(root, remote) {
   const upstream = remote.origin;
@@ -42,7 +42,7 @@ async function roomClient(root, remote) {
       const chunks = [];
       let size = 0;
       for await (const chunk of req.iterator({ destroyOnReturn: false })) {
-        if ((size += chunk.length) > 65536) { req.resume(); return respond(413, '{}'); }
+        if ((size += chunk.length) > (path === '/api/effects' ? 1105000 : 65536)) { req.resume(); return respond(413, '{}'); }
         chunks.push(chunk);
       }
       const abort = new AbortController();

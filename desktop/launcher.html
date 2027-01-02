@@ -73,9 +73,16 @@ button:active:enabled { transform:translateY(1px); }
     input { background:var(--zemin); border-color:var(--cizgi); }
     #status { font-size:13px; }
     :focus-visible { outline-color:var(--vurgu); }
-  </style>
+  .window-strip { app-region:drag; -webkit-app-region:drag; display:flex; align-items:center; gap:9px; height:38px; background:var(--zemin); color:var(--metin); font:600 13px system-ui; padding:0 152px 0 15px; user-select:none; border-bottom:1px solid var(--cizgi); }
+.window-strip[hidden]{display:none}
+.window-strip.mac { padding-inline:84px 16px; }
+.window-strip span { color:var(--soluk); padding-left:10px; border-left:1px solid var(--cizgi); font-weight:500; }
+.window-strip small { margin-left:auto; font-size:11px; font-weight:500; color:var(--soluk); }
+@media(max-width:530px) { .window-strip small {display:none} }
+</style>
 </head>
 <body>
+  <header class="window-strip" hidden><img alt="" width="20" height="20" src="sedir.png"><b>Sedir</b><span>Ana ekran</span><small></small></header>
   <main>
     <label class="theme" title="Görünüm"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2" fill="none"/><path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor"/></svg><select aria-label="Tema"><option value="system">Sistem</option><option value="light">Gündüz</option><option value="dark">Gece</option></select></label>
     <h1><img src="sedir.png" width="40" height="40" alt="">Sedir</h1>

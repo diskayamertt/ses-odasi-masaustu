@@ -27,6 +27,8 @@ try {
       return original(base + url.pathname, opts);
     };
   }, base);
+  await page.waitForSelector('.window-strip');
+  assert.equal(await app.evaluate(({Menu})=>Menu.getApplicationMenu()===null),true);
   await page.selectOption('.theme select','light');
   await page.fill('#link', link);
   await page.click('#join button[type=submit]');
@@ -43,6 +45,9 @@ try {
     await page.waitForSelector(field);
     await page.waitForSelector(field + ' option',{state:'attached'});
   }
+  await page.click('#fx-open');
+  await page.locator('#fx-location',{hasText:'Sunucuda'}).waitFor();
+  await page.keyboard.press('Escape');
   await page.click('#leave');
   await page.waitForSelector('#link');
   assert.equal(await page.getAttribute('html','data-theme'),'dark');

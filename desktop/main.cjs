@@ -6,7 +6,7 @@ const {
 const { roomClient } = require('./client.cjs');
 const { spawn } = require('node:child_process');
 const { mkdtemp, readFile, rm, writeFile } = require('node:fs/promises');
-const { randomBytes } = require('node:crypto');
+const { randomBytes, createHmac } = require('node:crypto');
 const { join } = require('node:path');
 const { tmpdir } = require('node:os');
 const { pathToFileURL } = require('node:url');
@@ -106,7 +106,9 @@ function configurePermissions() {
 
 function makeWindow(options = {}, preload, preferences = {}) {
   const win = new BrowserWindow({
-    backgroundColor: '#191b2a', title: 'Sedir',
+    backgroundColor: '#191b2a', title: 'Sedir', titleBarStyle: 'hidden',
+    ...(process.platform === 'darwin' ? {trafficLightPosition:{x:14,y:12}} :
+      {titleBarOverlay:{height:38,color:'#10111c',symbolColor:'#f4f4fc'}}),
     ...options,
     webPreferences: { preload, nodeIntegration: false, contextIsolation: true, sandbox: true, ...preferences },
   });
@@ -274,7 +276,7 @@ async function startHost() {
   status('Yerel sunucu başlatılıyor…', true);
   try {
     current.server = utilityProcess.fork(join(resources('hosted'), 'server.mjs'), [], {
-      env: { ...process.env, HOST: '127.0.0.1', PORT: '0', ROOM_HOST_ONLY: '1', ROOM_SECRET: randomBytes(24).toString('hex') },
+      env: { ...process.env, HOST: '127.0.0.1', PORT: '0', ROOM_HOST_ONLY: '1', SEDIR_FX_DIR: join(app.getPath('userData'),'server-effects'), ROOM_SECRET: randomBytes(24).toString('hex') },
     });
     const port = await waitForEvent(current.server, 'message', entry => entry?.port, 10_000, ['exit']);
     checkHost(current);
@@ -448,28 +450,38 @@ function launcherOnly(handler) {
 
 app.whenReady().then(() => {
   configurePermissions();
-  const menu = [
-    ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
-    {
-      label: 'Oda',
-      submenu: [
-        { label: 'Ana ekrana dön', click: () => activeRoom ? void goHome() : showLauncher() },
-        { label: 'Sunucuyu durdur', click: () => void stopHost() },
-      ],
-    },
-    { role: 'editMenu' },
-  ];
-  Menu.setApplicationMenu(Menu.buildFromTemplate(menu));
+  Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate([{role:'appMenu'}]) : null);
+  const fs = require('node:fs');
+  let localStore;
+  const isRoom = event => activeRoom && event.sender === launcher?.webContents &&
+    event.senderFrame === event.sender.mainFrame && originOf(event.senderFrame.url) === activeRoom.origin;
+  ipcMain.handle('fx:profile', (event,name) => {
+    if (!isRoom(event) || typeof name !== 'string' || name.length > 128) throw Error('İstek reddedildi.');
+    const file = join(app.getPath('userData'),'effects.key');
+    if (!fs.existsSync(file)) fs.writeFileSync(file,randomBytes(32),{mode:0o600,flag:'wx'});
+    return createHmac('sha256',fs.readFileSync(file)).update(name).digest('hex');
+  });
+  ipcMain.handle('fx:local', (event,body) => {
+    if (!isRoom(event)) throw Error('İstek reddedildi.');
+    localStore ??= require(join(resources('hosted'),'fx-store.cjs'))(join(app.getPath('userData'),'local-effects'));
+    return localStore(body);
+  });
   ipcMain.on('room:home', event => {
     if (event.sender === launcher?.webContents && event.senderFrame === event.sender.mainFrame && activeRoom) void goHome();
   });
   ipcMain.on('ui:config', event => {
     event.returnValue = event.sender === launcher?.webContents && event.senderFrame === event.sender.mainFrame
-      ? { theme, remote: activeRoom?.client ? activeRoom.upstream : null } : null;
+      ? { theme, platform: process.platform, version: app.getVersion(), remote: activeRoom?.client ? activeRoom.upstream : null } : null;
   });
-  ipcMain.on('ui:theme', (event, value) => {
+  ipcMain.on('ui:theme', (event, value, mode) => {
     if (event.sender === launcher?.webContents && event.senderFrame === event.sender.mainFrame &&
-        ['light','dark','system'].includes(value)) theme = value;
+        ['light','dark','system'].includes(value)) {
+      theme = value;
+      if (process.platform !== 'darwin') launcher.setTitleBarOverlay({
+        color: mode === 'light' ? '#f2f3fb' : '#10111c',
+        symbolColor: mode === 'light' ? '#20223a' : '#f4f4fc', height:38,
+      });
+    }
   });
   ipcMain.handle('host:start', launcherOnly(startHost));
   ipcMain.handle('host:stop', launcherOnly(() => stopHost()));

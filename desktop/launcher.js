@@ -1,15 +1,21 @@
 'use strict';
 // Tema tercihini bu cihazda sakla. Sistem seçiliyse işletim sistemini izle.
 (() => {
+  if (window.sedirDesktop) {
+    const strip = document.querySelector('.window-strip');
+    strip.hidden = false;
+    strip.classList.toggle('mac', window.sedirDesktop.platform === 'darwin');
+    strip.querySelector('small').textContent = 'v' + window.sedirDesktop.version;
+  }
   const scheme = matchMedia('(prefers-color-scheme: dark)');
   const fields = document.querySelectorAll('.theme select');
   let preference = 'system';
   try { preference = localStorage.getItem('sedir-theme') || 'system'; } catch {}
   preference = window.sedirDesktop?.theme ?? preference;
   function render() {
-    window.sedirDesktop?.setTheme(preference);
     const mode = ['dark', 'light'].includes(preference) ? preference : scheme.matches ? 'dark' : 'light';
     document.documentElement.dataset.theme = mode;
+    window.sedirDesktop?.setTheme(preference, mode);
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', mode === 'dark' ? '#10111c' : '#f2f3fb');
     for (const field of fields) field.value = preference;
   }

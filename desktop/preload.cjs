@@ -8,7 +8,9 @@ if (process.isMainFrame) {
     contextBridge.exposeInMainWorld('sedirDesktop', {
       ...config,
       home: () => ipcRenderer.send('room:home'),
-      setTheme: value => ipcRenderer.send('ui:theme', value),
+      setTheme: (value, mode) => ipcRenderer.send('ui:theme', value, mode),
+      profile: name => ipcRenderer.invoke('fx:profile', name),
+      localEffects: body => ipcRenderer.invoke('fx:local', body),
     });
   }
   // Yalnızca yerel başlatıcı sunucu, pano ve güncelleme işlemlerini yönetir.
