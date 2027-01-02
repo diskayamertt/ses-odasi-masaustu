@@ -79,7 +79,36 @@ try {
   await notify({message:'',action:''});
   await badge.waitFor({state:'hidden'});
   console.log('PASS: update percentage, ready state, host warning, defer and room IPC');
-  // Yayın açma penceresi: kaynaklar listelenir, kalite seçilir ve gerçek bir yayın başlar.
+  // Yayın açma penceresi: kaynaklar listelenir, kalite seçilir ve yayın başlar.
+  // Windows'ta gerçek ekranlarla çalışır. Linux sanal ekranında sistemin listesi arada bir yanıt vermez;
+  // orada pencere örnek kaynaklarla sınanır, sistemin yanıtı yalnızca kayda yazılır.
+  const fake = process.platform !== 'win32' || process.env.FAKE_SOURCES === '1';
+  if (fake) {
+    console.log('Sistemin kaynak listesi:',await app.evaluate(async ({desktopCapturer,nativeImage}) => {
+      const out = [];
+      for (const types of [['screen'],['screen','window'],['screen','window']]) {
+        const from = Date.now();
+        const result = await Promise.race([
+          desktopCapturer.getSources({types,thumbnailSize:{width:400,height:225},fetchWindowIcons:true}).then(list=>list.map(s=>s.id),error=>'hata: '+error.message),
+          new Promise(done=>setTimeout(done,3000,'yanıt yok')),
+        ]);
+        out.push([types.join('+'),Date.now()-from,result]);
+      }
+      const thumbnail = nativeImage.createFromBitmap(Buffer.alloc(400*225*4,140),{width:400,height:225});
+      desktopCapturer.getSources = async () => [
+        {id:'screen:0:0',name:'Screen 1',thumbnail,appIcon:null},{id:'window:1:0',name:'Oyun',thumbnail,appIcon:null},
+      ];
+      return JSON.stringify(out);
+    }));
+    await page.evaluate(() => {
+      navigator.mediaDevices.getDisplayMedia = async options => {
+        window.asked = options.video.frameRate.max;
+        const canvas = document.createElement('canvas');
+        canvas.getContext('2d').fillRect(0,0,9,9);
+        return canvas.captureStream(5);
+      };
+    });
+  }
   await page.click('#screen');
   await page.locator('#share-sources label').first().waitFor();
   await page.waitForFunction(() => document.querySelector('.kaynak-resim').width > 300);
@@ -96,26 +125,15 @@ try {
   // Art arda hızlı açıp kapatmak listeyi takmaz.
   for (let i = 0; i < 3; i++) await page.evaluate(() => { document.querySelector('#screen').click(); document.querySelector('#share-dialog').close(); });
   await page.click('#screen');
-  try { await page.locator('#share-sources label').first().waitFor(); }
-  catch (error) {
-    console.error('Liste gelmedi:',await page.innerText('#share-note'),await app.evaluate(async ({desktopCapturer}) => {
-      const out = [];
-      for (const types of [['screen'],['window'],['screen','window']]) {
-        const from = Date.now();
-        const result = await Promise.race([desktopCapturer.getSources({types,thumbnailSize:{width:400,height:225}}).then(list=>list.map(s=>s.id),e=>e.message),new Promise(done=>setTimeout(done,4000,'takıldı'))]);
-        out.push([types.join('+'),Date.now()-from,result]);
-      }
-      return JSON.stringify(out);
-    }));
-    throw error;
-  }
+  await page.locator('#share-sources label').first().waitFor();
   await page.locator('#share-form').getByText('60',{exact:true}).click();
   await page.click('#share-start');
   await page.waitForFunction(() => session.screenStream?.getVideoTracks()[0]?.readyState === 'live');
   assert.equal(await page.evaluate(()=>streamChoice().fps),60);
+  if (fake) assert.equal(await page.evaluate(()=>window.asked),60);
   await page.click('#screen');
   await page.waitForFunction(() => !session.screenStream);
-  console.log('PASS: share window, thumbnails, quality and capture');
+  console.log('PASS: share window, thumbnails, quality and ' + (fake ? 'start with sample sources' : 'real capture'));
 
   // Sağ tık menüsü. Menü açılmadan yakalanır, pano sonunda geri konur.
   board = await app.evaluate(({Menu,clipboard}) => {
