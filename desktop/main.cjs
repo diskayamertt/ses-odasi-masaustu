@@ -17,7 +17,7 @@ const fixedDomain = /^[a-z0-9-]+\.onrender\.com$/i;
 const launcherFile = join(__dirname, 'launcher.html');
 const windows = new Map();
 const releases = 'https://github.com/diskayamertt/ses-odasi-masaustu/releases/latest';
-const updateInterval = 4 * 60 * 60 * 1000;
+const updateInterval = 5 * 60 * 1000;
 const update = { message: '', action: '', run: null };
 const addressTimeout = 30 * 60;
 const simplePermissions = ['clipboard-sanitized-write', 'display-capture', 'fullscreen'];
@@ -350,8 +350,18 @@ function watchWindowsUpdates() {
   }));
   // Bağlantı yoksa sessizce geçilir; sonraki denetimde yeniden denenir.
   autoUpdater.on('error', () => showUpdate({ message: '', action: '', run: null }));
-  return () => {
-    if (!update.run) autoUpdater.checkForUpdates().catch(() => {});
+  let busy = false;
+  return async () => {
+    if (busy || update.run) return;
+    busy = true;
+    try {
+      const result = await autoUpdater.checkForUpdates();
+      await result?.downloadPromise;
+    } catch {
+      // Bir sonraki kontrolde yeniden dene.
+    } finally {
+      busy = false;
+    }
   };
 }
 
