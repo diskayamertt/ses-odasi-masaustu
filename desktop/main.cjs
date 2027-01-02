@@ -114,11 +114,18 @@ function configurePermissions() {
 // Odadaki yayın penceresinin listesi. Mac'te sistemin kendi seçicisi kullanılır.
 let pickedSource = null;
 let listedSources = new Map();
+function captureSources(types) {
+  let timer;
+  return Promise.race([
+    desktopCapturer.getSources({ types, thumbnailSize: { width: 400, height: 225 }, fetchWindowIcons: true }),
+    new Promise((_resolve, reject) => { timer = setTimeout(() => reject(new Error('Liste gecikti.')), 6000); }),
+  ]).finally(() => clearTimeout(timer));
+}
+
 async function listSources() {
   const own = launcher.getMediaSourceId();
-  const found = (await desktopCapturer.getSources({
-    types: ['screen', 'window'], thumbnailSize: { width: 400, height: 225 }, fetchWindowIcons: true,
-  })).filter(source => source.id !== own && source.name);
+  // Yanıt vermeyen bir pencere bütün listeyi bekletebilir; o zaman en azından ekranlar gösterilir.
+  const found = (await captureSources(['screen', 'window']).catch(() => captureSources(['screen']))).filter(source => source.id !== own && source.name);
   let screens = 0;
   const only = found.filter(source => source.id.startsWith('screen:')).length === 1;
   const list = found.map(source => {

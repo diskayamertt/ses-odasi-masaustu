@@ -103,7 +103,12 @@ function createShare({ el, desktop, start }) {
   for (const button of [el.shareCancel, el.shareClose]) button.addEventListener('click', () => el.shareDialog.close());
   el.shareForm.addEventListener('submit', event => { event.preventDefault(); void begin(); });
   // Kapanınca bekleyen liste yok sayılır ve ekran görüntüleri bellekte tutulmaz.
-  el.shareDialog.addEventListener('close', () => { round += 1; list = []; el.shareSources.replaceChildren(); });
+  el.shareDialog.addEventListener('close', () => {
+    if (el.shareDialog.open) return; // Kapanıp hemen yeniden açıldıysa yeni listeye dokunma.
+    round += 1;
+    list = [];
+    el.shareSources.replaceChildren();
+  });
 
   return {
     open() {

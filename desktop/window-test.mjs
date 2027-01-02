@@ -93,8 +93,22 @@ try {
   await page.keyboard.press('Escape');
   await page.locator('#share-dialog').waitFor({state:'hidden'});
   assert.equal(await page.evaluate(()=>session.screenStream ?? null),null);
+  // Art arda hızlı açıp kapatmak listeyi takmaz.
+  for (let i = 0; i < 3; i++) await page.evaluate(() => { document.querySelector('#screen').click(); document.querySelector('#share-dialog').close(); });
   await page.click('#screen');
-  await page.locator('#share-sources label').first().waitFor();
+  try { await page.locator('#share-sources label').first().waitFor(); }
+  catch (error) {
+    console.error('Liste gelmedi:',await page.innerText('#share-note'),await app.evaluate(async ({desktopCapturer}) => {
+      const out = [];
+      for (const types of [['screen'],['window'],['screen','window']]) {
+        const from = Date.now();
+        const result = await Promise.race([desktopCapturer.getSources({types,thumbnailSize:{width:400,height:225}}).then(list=>list.map(s=>s.id),e=>e.message),new Promise(done=>setTimeout(done,4000,'takıldı'))]);
+        out.push([types.join('+'),Date.now()-from,result]);
+      }
+      return JSON.stringify(out);
+    }));
+    throw error;
+  }
   await page.locator('#share-form').getByText('60',{exact:true}).click();
   await page.click('#share-start');
   await page.waitForFunction(() => session.screenStream?.getVideoTracks()[0]?.readyState === 'live');
