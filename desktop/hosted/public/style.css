@@ -622,3 +622,34 @@ summary { display: list-item; padding: 8px 0; cursor: pointer; color: var(--solu
 .bilinen-ad .minder { background:var(--brand); color:#fff; }
 .bilinen-ad strong { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:17px; }
 .bilinen-ad button { background:transparent; color:var(--vurgu); min-height:40px !important; font-size:13px; }
+
+/* Davetin içindeki odalar */
+.odalar { flex:none; }
+.odalar h2 { display:flex; align-items:center; justify-content:space-between; padding:0 0 4px 8px; font-size:14px; color:var(--soluk); }
+.odalar h2 button { width:32px; min-height:32px; padding:0; }
+.odalar h2 .ikon { width:16px; height:16px; }
+#rooms-list { display:grid; gap:2px; }
+#rooms-list button { display:grid; grid-template-columns:18px minmax(0,1fr) auto; align-items:center; gap:2px 10px; width:100%; min-height:40px; padding:6px 10px; background:transparent; text-align:left; }
+#rooms-list button:hover:enabled { background:var(--yuzey); }
+#rooms-list button:disabled { opacity:1; }
+#rooms-list [aria-current] { background:color-mix(in srgb,var(--vurgu) 13%,var(--panel)); color:var(--vurgu); cursor:default; }
+#rooms-list .ikon { width:18px; height:18px; }
+#rooms-list :is(strong,small) { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#rooms-list small { grid-column:2 / -1; font-weight:400; color:var(--soluk); }
+#rooms-list small:empty { display:none; }
+#rooms-list .sayi { font-size:13px; color:var(--soluk); }
+#rooms-form { display:grid; gap:14px; }
+#rooms-form label { display:grid; gap:6px; }
+#rooms-error:empty { display:none; }
+@media (max-width:1099px) {
+  .sol { flex-wrap:wrap; }
+  .odalar { display:flex; align-items:center; gap:4px; flex:0 0 100%; min-width:0; }
+  .odalar[hidden] { display:none; }
+  .odalar h2 { order:1; padding:0; }
+  .odalar h2 > span, #rooms-list small { display:none; }
+  .odalar h2 button { width:44px; min-height:40px; }
+  #rooms-list { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); flex:1; min-width:0; }
+  #rooms-list button { padding:4px 8px; gap:6px; }
+  .minderler { min-width:0; }
+}
+@media (max-width:759px) { #rooms-list .ikon { display:none; } #rooms-list button { grid-template-columns:minmax(0,1fr) auto; font-size:13px; } }

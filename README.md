@@ -1,6 +1,6 @@
 # Sedir
 
-Altı kişilik sesli oda: konuş, ekranını yayınla, YouTube videolarını birlikte izle, 101 Okey oyna, yaz.
+Her davette üç odası olan sesli sohbet: konuş, ekranını yayınla, YouTube videolarını birlikte izle, 101 Okey oyna, yaz.
 
 Tarayıcıda denemek için `node server.mjs` çalıştırıp http://localhost:3000 adresini aç.
 Masaüstü uygulaması için [desktop/README.md](desktop/README.md) dosyasına bak.

@@ -14,6 +14,7 @@
   <script defer src="/okey.js"></script>
   <script defer src="/board.js"></script>
   <script defer src="/share.js"></script>
+  <script defer src="/rooms.js"></script>
   <script defer src="/app.js"></script>
 </head>
 <body>
@@ -58,6 +59,7 @@
     <symbol id="i-headphones" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2"><path d="M3 16v-5a9 9 0 0 1 18 0v5"/><rect x="3" y="12" width="5" height="9" rx="2"/><rect x="16" y="12" width="5" height="9" rx="2"/></symbol>
     <symbol id="i-wave" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h2M8 8v8M12 4v16M16 8v8M19 12h2"/></symbol>
     <symbol id="i-ban" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 9 6.700M12 18v3M16 16l5 5M21 16l-5 5"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l1-4.500L16 4.500l3.500 3.500L8.500 19z"/><path d="M13.500 7l3.500 3.500"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-file" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V6l10-2v12"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="16.500" cy="16" r="2.500"/></symbol>
   </svg>
@@ -89,6 +91,10 @@
   <div id="room" class="oda" data-pane="chat" hidden>
     <aside class="sol" aria-label="Oda üyeleri ve kontroller">
       <p class="marka"><img class="logo" src="/simge.svg" width="38" height="38" alt="">Sedir</p>
+      <section id="rooms-panel" class="odalar" aria-labelledby="rooms-label" hidden>
+        <h2><span id="rooms-label">Odalar</span><button id="rooms-edit" class="yalin" type="button" title="Oda adlarını değiştir" aria-label="Oda adlarını değiştir"><svg class="ikon" aria-hidden="true"><use href="#i-edit"/></svg></button></h2>
+        <ul id="rooms-list" aria-labelledby="rooms-label"></ul>
+      </section>
       <section class="minderler">
         <h2>Odadakiler <small><span id="count"></span></small></h2>
         <ul id="people" aria-label="Odadakiler"></ul>
@@ -385,6 +391,17 @@
       <p id="sound-note" class="soluk" hidden>Bu yayın sessiz başladı. Ses için yayını bitirip yeniden başlat.</p>
       <p id="stream-stats" class="soluk sayi"></p>
     </form>
+    <dialog id="rooms-dialog" class="ayarlar" aria-labelledby="rooms-title">
+      <form id="rooms-form">
+        <div class="settings-top"><h2 id="rooms-title">Oda adları</h2><button id="rooms-close" type="button" aria-label="Kapat">×</button></div>
+        <p class="soluk">Ad değişikliği davetteki herkeste görünür.</p>
+        <label>1. oda<input name="room-name" maxlength="24" required autocomplete="off"></label>
+        <label>2. oda<input name="room-name" maxlength="24" required autocomplete="off"></label>
+        <label>3. oda<input name="room-name" maxlength="24" required autocomplete="off"></label>
+        <p id="rooms-error" class="uyari" role="alert"></p>
+        <button id="rooms-save" class="ana" type="submit">Kaydet</button>
+      </form>
+    </dialog>
     <dialog id="share-dialog" class="paylas" aria-labelledby="share-title">
       <form id="share-form">
         <div class="settings-top"><h2 id="share-title">Ne yayınlayalım?</h2><button id="share-close" type="button" aria-label="Kapat">×</button></div>

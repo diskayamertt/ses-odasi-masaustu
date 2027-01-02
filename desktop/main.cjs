@@ -142,7 +142,7 @@ async function listSources() {
 }
 
 // Her açılışta adresi değişen oda sayfasının tercihleri burada saklanır.
-const prefKeys = ['sedir-name', 'sedir-ses', 'sedir-yayin', 'sedir-yan', 'sedir-video-volume'];
+const prefKeys = ['sedir-name', 'sedir-odalar', 'sedir-ses', 'sedir-yayin', 'sedir-yan', 'sedir-video-volume'];
 const prefsFile = () => join(app.getPath('userData'), 'tercihler.json');
 let prefs = {};
 function loadPrefs() {

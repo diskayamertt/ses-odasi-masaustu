@@ -62,13 +62,13 @@ function createChat({ el, send, addVideo, isVisible }) {
     if (!grouped) {
       row.classList.add('ilk');
       const seat = document.createElement('span');
-      seat.className = 'minder renk-' + message.seat;
+      seat.className = 'minder renk-' + message.seat % 6;
       seat.setAttribute('aria-hidden', 'true');
       seat.textContent = initial(message.name);
       const head = document.createElement('p');
       head.className = 'mesaj-ad';
       const name = document.createElement('strong');
-      name.className = 'yazi-' + message.seat;
+      name.className = 'yazi-' + message.seat % 6;
       name.textContent = message.name;
       const at = document.createElement('time');
       at.dateTime = new Date(message.at).toISOString();

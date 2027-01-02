@@ -7,7 +7,7 @@ Kendi bilgisayarında oda açar. Bir VPS ya da Render servisi gerektirmez.
 2. Açılan pencerede adını yazıp oda oluştur ve mikrofon iznini ver.
 3. **Davet et** ile oluşan geçici HTTPS bağlantısını gönder.
 4. Arkadaşların bağlantıyı tarayıcıda açabilir veya masaüstünde **Bir odaya katıl**
-   alanına yapıştırabilir. Aynı odada en fazla altı kişi olabilir.
+   alanına yapıştırabilir. Her davette, adlarını sizin koyduğunuz üç oda vardır; kişi sınırı yoktur.
 
 Sunucu ve ücretsiz Cloudflare Quick Tunnel, oda açan bilgisayarda çalışır.
 Oda pencereni kapatsan da sunucu çalışır ve arkadaşların odada kalır; **Odama dön** ile

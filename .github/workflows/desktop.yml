@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: v2.12.0 sürümünü yayınla
+        description: v2.13.0 sürümünü yayınla
         type: boolean
         default: false
 permissions:
@@ -28,6 +28,7 @@ jobs:
       - run: node test/media-smoke.mjs
       - run: node test/room-persistence.mjs
       - run: node test/reconnect.mjs
+      - run: node test/rooms.mjs
       - run: node test/okey.mjs
       - run: node test/okey-ui.mjs
       - run: node test/voice.mjs
@@ -118,19 +119,21 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          win=dist/Sedir-2.12.0-win-x64.exe
-          arm=dist/Sedir-2.12.0-mac-arm64.dmg
-          intel=dist/Sedir-2.12.0-mac-x64.dmg
+          win=dist/Sedir-2.13.0-win-x64.exe
+          arm=dist/Sedir-2.13.0-mac-arm64.dmg
+          intel=dist/Sedir-2.13.0-mac-x64.dmg
           for asset in "$win" "$win.blockmap" dist/latest.yml "$arm" "$intel"; do test -s "$asset"; done
           cat > release-notes.md <<'NOTES'
-          ## v2.12.0
+          ## v2.13.0
 
-          - Windows’ta yeni yayın açma penceresi: ekranlar ve pencereler önizlemeleriyle görünür; kalite, kare hızı ve ses aynı yerde seçilir.
-          - Kullanıcı adını ana ekranda bir kez yaz, her odaya o adla gir. Ses ve yayın ayarların da artık hatırlanır.
-          - Sağ tıkla kopyala, kes ve yapıştır. Sohbette mesaja sağ tıklayınca tamamı seçilir.
+          - Her davette üç oda: soldaki listeden odalar arasında geç. Ses, sohbet, video ve 101 masası her odada ayrıdır.
+          - Oda adlarını siz belirleyin. Adlar sunucu yeniden başlasa da hatırlanır.
+          - Altı kişi sınırı kalktı. Ses ve yayın kişiler arasında doğrudan gittiği için kalabalık odada yayın açanın interneti daha çok yük taşır.
+
+          Üç oda için odadaki herkesin güncellemesi, kalıcı Render odasında da yeni sürümün kurulması gerekir.
 
           Windows x64, Apple Silicon ve Intel Mac paketleri mevcut. Paketler yayıncı sertifikasıyla imzalanmadığından işletim sistemi ilk açılışta uyarı gösterebilir.
           NOTES
-          gh release create v2.12.0 "$win#Windows x64" "$arm#macOS Apple Silicon" "$intel#macOS Intel" "$win.blockmap" dist/latest.yml --target "$GITHUB_SHA" --title 'Sedir v2.12.0' --notes-file release-notes.md --draft
-          test "$(gh release view v2.12.0 --json assets --jq '.assets | length')" -eq 5
-          gh release edit v2.12.0 --draft=false --latest
+          gh release create v2.13.0 "$win#Windows x64" "$arm#macOS Apple Silicon" "$intel#macOS Intel" "$win.blockmap" dist/latest.yml --target "$GITHUB_SHA" --title 'Sedir v2.13.0' --notes-file release-notes.md --draft
+          test "$(gh release view v2.13.0 --json assets --jq '.assets | length')" -eq 5
+          gh release edit v2.13.0 --draft=false --latest

@@ -27,10 +27,10 @@ try {
   const invite = host.url();
   const friend = await enter('Ece', invite);
   const third = await enter('Can', invite);
-  await count(friend, '3/6');
+  await count(friend, '3');
 
   await host.close({ runBeforeUnload: false });
-  await count(friend, '2/6');
+  await count(friend, '2');
 
   // Sunucu çöküp boş belleğiyle dönerse herkes aynı odada, birer kez görünür.
   const closed = once(server, 'exit');
@@ -39,10 +39,10 @@ try {
   await friend.waitForTimeout(4000);
   assert.equal(await friend.locator('#room').isVisible(), true, 'An outage does not eject anyone');
   ({ server } = await start(port));
-  await Promise.all([count(friend, '2/6'), count(third, '2/6')]);
+  await Promise.all([count(friend, '2'), count(third, '2')]);
   await friend.waitForFunction(() => !document.querySelector('#status').textContent.includes('yeniden kuruluyor'), null, { timeout: 30_000 });
   await friend.waitForTimeout(2000);
-  await count(friend, '2/6');
+  await count(friend, '2');
   assert.equal(friend.url(), invite);
   assert.match(await friend.locator('#people').innerText(), /Ece[^]*Can|Can[^]*Ece/);
   console.log('PASS: friends stay when the host leaves and return by themselves after a server restart.');

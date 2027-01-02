@@ -14,12 +14,13 @@ function fxStore() {
   catch { return null; }
 }
 
-const limit = 6;
+// Her davet, aralarında geçilebilen bu odaları içerir. Kişi sınırı yoktur.
+const defaultNames = ['Oda 1', 'Oda 2', 'Oda 3'];
 const hostOnly = process.env.ROOM_HOST_ONLY === '1';
 // Varsa oda kodları bu anahtarla imzalanır; sunucu yeniden başlasa da eski davetler geçerli kalır.
 const roomSecret = process.env.ROOM_SECRET;
 const timeout = 45_000;
-const rooms = new Map();
+const hubs = new Map();
 const sessions = new Map();
 const joins = new Map();
 const assets = new Map();
@@ -35,6 +36,7 @@ for (const [route, file, type] of [
   ['/okey.js', 'okey.js', 'text/javascript'],
   ['/voice.js', 'voice.js', 'text/javascript'],
   ['/share.js', 'share.js', 'text/javascript'],
+  ['/rooms.js', 'rooms.js', 'text/javascript'],
   ['/cues.js', 'cues.js', 'text/javascript'],
   ['/simge.svg', 'simge.svg', 'image/svg+xml'],
   ['/rnnoise.wasm', 'rnnoise.wasm', 'application/wasm'],
@@ -97,13 +99,15 @@ function snapshot(member, chatCursor) {
   const { room } = member;
   return {
     now: Date.now(),
-    people: [...room.members.values()].map(({ id, name, seat, muted, silenced, screen, screenSince, music, hide }) =>
-      ({ id, name, seat, muted, silenced, screen, screenSince, music, hide })),
+    people: [...room.members.values()].map(({ id, who, name, seat, muted, silenced, screen, screenSince, music, hide }) =>
+      ({ id, who, name, seat, muted, silenced, screen, screenSince, music, hide })),
     watch: watchState(room),
     okey: room.okey?.view(member.id) ?? null,
     messages: room.messages.filter(message => message.id > chatCursor),
     revision: room.revision,
-    capacity: limit,
+    channel: room.index,
+    rooms: room.hub.channels.map(each => ({ name: each.name, people: [...each.members.values()].map(({ who, name }) => ({ who, name })) })),
+    namedAt: room.hub.namedAt,
     signals: member.signals,
   };
 }
@@ -111,6 +115,11 @@ function snapshot(member, chatCursor) {
 function notify(room) {
   room.revision += 1;
   wake(room);
+}
+
+// Oda listesi her odada görünür; giren, çıkan ve ad değişikliği hepsine bildirilir.
+function notifyHub(hub) {
+  for (const room of hub.channels) notify(room);
 }
 
 function wake(room) {
@@ -123,11 +132,13 @@ function remove(member) {
   room.members.delete(member.id);
   member.poll?.finish(true);
   room.okey?.leave(member);
-  if (room.members.size) notify(room);
-  else {
+  if (!room.members.size) {
     room.okey?.close();
-    rooms.delete(room.id);
+    room.okey = null;
+    setWatch(room.watch, { current: null, playing: false, position: 0, queue: [] });
   }
+  if (room.hub.channels.some(each => each.members.size)) notifyHub(room.hub);
+  else hubs.delete(room.hub.id);
 }
 
 setInterval(() => {
@@ -156,31 +167,68 @@ function isOwnRoom(id) {
   return timingSafeEqual(bytes.subarray(6), roomTag(bytes.subarray(0, 6)));
 }
 
-function openRoom(id) {
-  const room = { id, epoch: randomBytes(6).toString('hex'), revision: 0, members: new Map(), messages: [], messageId: 0, entryId: 0, okey: null,
+function openHub(id) {
+  const hub = { id, namedAt: 0, channels: [] };
+  hub.channels = defaultNames.map((name, index) => openRoom(hub, name, index));
+  hubs.set(id, hub);
+  return hub;
+}
+
+function cleanName(value) {
+  const name = typeof value === 'string' ? value.trim().replace(/[\u0000-\u001f\u007f]/g, '') : '';
+  return name.length <= 24 ? name : '';
+}
+
+// Sunucu yeniden başlayınca oda adlarını unutur; ilk dönenin hatırladığı son adlar geri yüklenir.
+function restoreNames(hub, { names, namedAt }) {
+  if (!Number.isSafeInteger(namedAt) || namedAt <= hub.namedAt || namedAt > Date.now()) return;
+  if (!Array.isArray(names) || names.length !== hub.channels.length || !names.every(cleanName)) return;
+  hub.namedAt = namedAt;
+  hub.channels.forEach((room, index) => { room.name = cleanName(names[index]); });
+}
+
+function renameRooms(member, names) {
+  const { hub } = member.room;
+  if (!Array.isArray(names) || names.length !== hub.channels.length) throw error(400, 'Geçersiz oda adları.');
+  // Değişmeyen odalar null gelir; böylece aynı anda yapılan iki değişiklik birbirini ezmez.
+  const wanted = names.map(name => name === null ? null : cleanName(name));
+  if (wanted.includes('')) throw error(400, '1–24 karakterlik bir oda adı yaz.');
+  throttle(member, 'rename', 6, 10_000, 'Çok hızlı. Biraz bekle.');
+  let changed = false;
+  hub.channels.forEach((room, index) => {
+    if (wanted[index] === null || wanted[index] === room.name) return;
+    room.name = wanted[index];
+    changed = true;
+    addMessage({ ...member, room }, 'odanın adını “' + room.name + '” yaptı.', true);
+  });
+  if (!changed) return;
+  hub.namedAt = Math.max(Date.now(), hub.namedAt + 1);
+  notifyHub(hub);
+}
+
+function openRoom(hub, name, index) {
+  return { hub, name, index, epoch: randomBytes(6).toString('hex'), revision: 0, members: new Map(), messages: [], messageId: 0, entryId: 0, okey: null,
     watch: { current: null, playing: false, position: 0, at: 0, version: 0, queue: [] } };
-  rooms.set(id, room);
-  return room;
 }
 
 function join(req, body) {
   const ip = process.env.RENDER ? req.headers['x-forwarded-for']?.split(',').pop()?.trim() : req.socket.remoteAddress;
-  const entry = joins.get(ip) ?? { since: Date.now(), count: 0 };
-  joins.set(ip, entry);
-  if (++entry.count > 45 || sessions.size >= 500) throw error(429, 'Sunucu yoğun. Biraz sonra tekrar dene.');
-  const name = typeof body.name === 'string' ? body.name.trim().replace(/[\u0000-\u001f\u007f]/g, '') : '';
-  if (!name || name.length > 24) throw error(400, '1–24 karakterlik bir ad yaz.');
-  // Bağlantısı kopan kişi geri gelince eski kaydı yer kaplamasın ve odada iki kez görünmesin.
-  const previous = sessions.get(body.previous);
-  let room;
-  if (body.room === null) {
-    room = openRoom(newRoomId());
-  } else {
-    room = rooms.get(body.room) ?? (isOwnRoom(body.room) ? openRoom(body.room) : null);
-    if (!room) throw error(404, 'Oda kapanmış veya davet bağlantısı geçersiz.');
-    const returning = previous?.room === room;
-    if (room.members.size - (returning ? 1 : 0) >= limit) throw error(409, 'Bu oda dolu. En fazla ' + limit + ' kişi katılabilir.');
+  // Bağlantısı kopan ya da oda değiştiren kişinin eski kaydı kalmasın, listede iki kez görünmesin.
+  const known = sessions.get(body.previous);
+  const previous = known?.room.hub.id === body.room ? known : undefined;
+  if (previous) throttle(previous, 'move', 10, 10_000, 'Çok hızlı oda değiştiriyorsun. Biraz bekle.');
+  else {
+    const entry = joins.get(ip) ?? { since: Date.now(), count: 0 };
+    joins.set(ip, entry);
+    if (++entry.count > 45 || sessions.size >= 500) throw error(429, 'Sunucu yoğun. Biraz sonra tekrar dene.');
   }
+  const name = cleanName(body.name);
+  if (!name) throw error(400, '1–24 karakterlik bir ad yaz.');
+  const hub = body.room === null ? openHub(newRoomId()) :
+    hubs.get(body.room) ?? (isOwnRoom(body.room) ? openHub(body.room) : null);
+  if (!hub) throw error(404, 'Oda kapanmış veya davet bağlantısı geçersiz.');
+  restoreNames(hub, body);
+  const room = hub.channels[body.channel] ?? hub.channels[0];
   if (previous?.room === room) {
     sessions.delete(previous.token);
     room.members.delete(previous.id);
@@ -191,14 +239,15 @@ function join(req, body) {
   let seat = 0;
   while (taken.has(seat)) seat += 1;
   const member = {
-    room, name, seat, id: randomBytes(8).toString('hex'), token: randomBytes(24).toString('base64url'),
-    muted: body.muted === true, silenced: previous?.room === room ? previous.silenced : null, screen: false, screenSince: 0, music: false, hide: { screen: false, music: false }, seen: Date.now(), signals: [], sequence: 0, recent: {}, poll: null, turn: null,
+    room, name, seat, id: randomBytes(8).toString('hex'), who: previous?.who ?? randomBytes(8).toString('hex'), token: randomBytes(24).toString('base64url'),
+    muted: body.muted === true, silenced: previous?.silenced ?? null, screen: false, screenSince: 0, music: false, hide: { screen: false, music: false }, seen: Date.now(), signals: [], sequence: 0, recent: previous?.recent ?? {}, poll: null, turn: null,
   };
   room.members.set(member.id, member);
   sessions.set(member.token, member);
   room.okey?.restore(member, body.previous);
-  notify(room);
-  return { id: member.id, token: member.token, room: room.id, epoch: room.epoch };
+  if (previous && previous.room !== room) remove(previous);
+  else notifyHub(hub);
+  return { id: member.id, token: member.token, room: hub.id, channel: room.index, epoch: room.epoch };
 }
 
 function poll(member, body, res) {
@@ -252,7 +301,7 @@ async function fillTitle(room, entry) {
     const { title } = response.ok ? await response.json() : {};
     if (typeof title !== 'string' || !title) return;
     entry.title = title.slice(0, 160);
-    if (rooms.get(room.id) === room) notify(room);
+    if (hubs.get(room.hub.id) === room.hub) notify(room);
   } catch {}
 }
 
@@ -406,6 +455,7 @@ const server = createServer(async (req, res) => {
     else if (path === '/api/signal') signal(member, body);
     else if (path === '/api/watch') controlWatch(member, body);
     else if (path === '/api/chat') sendMessage(member, body.text);
+    else if (path === '/api/rename') renameRooms(member, body.names);
     else if (path === '/api/okey') controlOkey(member, body);
     else if (path === '/api/media') {
       if (!['screen', 'music'].includes(body.kind) || typeof body.active !== 'boolean') {

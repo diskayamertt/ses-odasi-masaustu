@@ -137,6 +137,17 @@ function setButton(button, icon, label) {
 }
 
 const isMobile = matchMedia('(max-width: 759px)');
+const rooms = createRooms({
+  el, remember, drawIcon,
+  move(target) {
+    const state = session;
+    if (!state || state.wanted !== null || target === state.channel) return;
+    state.wanted = target;
+    state.polling?.abort();
+    rooms.render(state);
+  },
+  rename: names => call(session, 'rename', { names }),
+});
 const chat = createChat({
   el,
   isVisible: () => !el.room.hidden && !document.fullscreenElement && !el.stage.classList.contains('dolu') &&
@@ -218,7 +229,7 @@ function lobby(message = '') {
   el.lobbyTitle.textContent = invited ? 'Sohbete katıl' : 'Kendi odanı aç';
   const known = showName();
   el.lobbyDetail.textContent = invited ? (known ? 'Davet edildiğin odaya katıl.' : 'Adını yaz ve davet edildiğin odaya katıl.') :
-    'Altı kişiye kadar konuş, ekranını paylaş veya birlikte video izle.';
+    'Arkadaşlarınla konuş, ekranını paylaş veya birlikte video izle.';
   el.join.querySelector('span').textContent = invited ? 'Odaya katıl' : 'Oda aç';
   el.newRoom.hidden = !invited || Boolean(window.sedirDesktop);
   el.backHome.hidden = !window.sedirDesktop;
@@ -424,7 +435,7 @@ function personRow(state, person) {
   const body = document.createElement(own ? 'div' : 'button');
   body.className = 'kisi-govde';
   const seat = document.createElement('span');
-  seat.className = 'minder renk-' + person.seat;
+  seat.className = 'minder renk-' + person.seat % 6;
   seat.setAttribute('aria-hidden', 'true');
   seat.textContent = initial(person.name);
   const text = document.createElement('span');
@@ -445,6 +456,9 @@ function personRow(state, person) {
   return { node, detail, sign, person, speaking: false };
 }
 
+// Oda değiştirenin bağlantı kimliği yenilenir, `who` aynı kalır; ona verdiğin ses düzeyi kaybolmaz.
+const whoIs = (state, id) => state.people.find(person => person.id === id)?.who ?? id;
+
 let menuId = null;
 function openMenu(id, anchor) {
   menuId = id;
@@ -464,22 +478,23 @@ function renderMenu() {
     return;
   }
   el.menuName.textContent = person.name;
-  el.menuVolume.value = String(Math.round((session.volumes.get(person.id) ?? 1) * 100));
+  el.menuVolume.value = String(Math.round((session.volumes.get(whoIs(session, person.id)) ?? 1) * 100));
   el.menuVolume.setAttribute('aria-label', person.name + ' ses seviyesi');
-  const quiet = session.quiet.has(person.id);
+  const quiet = session.quiet.has(whoIs(session, person.id));
   setButton(el.menuQuiet, quiet ? 'volume' : 'volume-off', quiet ? 'Bende sesini aç' : 'Yalnızca bende sustur');
   setButton(el.menuSilence, person.silenced ? 'mic' : 'ban', person.silenced ? 'Herkes için sesini aç' : 'Herkes için sustur');
 }
 el.menuVolume.addEventListener('input', () => {
   if (!session) return;
   const level = Number(el.menuVolume.value) / 100;
-  session.volumes.set(menuId, level);
+  session.volumes.set(whoIs(session, menuId), level);
   const peer = session.peers.get(menuId);
   if (peer) peer.audio.volume = level;
 });
 el.menuQuiet.addEventListener('click', () => {
   if (!session) return;
-  if (!session.quiet.delete(menuId)) session.quiet.add(menuId);
+  const who = whoIs(session, menuId);
+  if (!session.quiet.delete(who)) session.quiet.add(who);
   applyMutes(session);
   renderPeople(session, session.people);
 });
@@ -509,7 +524,7 @@ function renderPeople(state, people) {
     personDetail(row);
   }
   if (menuId) renderMenu();
-  el.count.textContent = people.length + '/' + state.capacity;
+  el.count.textContent = people.length;
 }
 
 function closePeer(peer) {
@@ -594,8 +609,8 @@ function hides(state, id, kind) {
 function applyMutes(state) {
   for (const peer of state.peers.values()) {
     const person = state.people.find(each => each.id === peer.id);
-    peer.audio.muted = state.deaf || Boolean(person?.silenced) || state.quiet.has(peer.id);
-    peer.music.muted = state.deaf || state.hidden.music || Boolean(person?.silenced) || state.quiet.has(peer.id);
+    peer.audio.muted = state.deaf || Boolean(person?.silenced) || state.quiet.has(whoIs(state, peer.id));
+    peer.music.muted = state.deaf || state.hidden.music || Boolean(person?.silenced) || state.quiet.has(whoIs(state, peer.id));
     peer.screenAudio.muted = state.deaf || state.hidden.screen || peer.id !== state.focusId;
   }
 }
@@ -646,7 +661,7 @@ function syncAllTracks(state) {
 
 function addPeer(state, id) {
   const pc = new RTCPeerConnection({ iceServers: state.iceServers });
-  const audio = createAudio(state, state.volumes.get(id) ?? 1);
+  const audio = createAudio(state, state.volumes.get(whoIs(state, id)) ?? 1);
   const music = createAudio(state, musicLevel());
   const screenAudio = createAudio(state, streamLevel());
   const peer = {
@@ -816,8 +831,8 @@ async function receive(state, peer, data) {
 
 // Kopan kişi giriş ekranına atılmaz: aynı odaya aynı adla kendiliğinden geri girer.
 // Mikrofon, yayın ve çalan dosya açık kalır; yalnızca oda bağlantısı yeniden kurulur.
-async function rejoin(state) {
-  const access = await api('join', { name: state.name, room: state.room, muted: state.muted, previous: state.token },
+async function rejoin(state, channel = state.channel) {
+  const access = await api('join', { name: state.name, room: state.room, channel, muted: state.muted, previous: state.token, ...rooms.remembered(state.room) },
     AbortSignal.any([state.abort.signal, AbortSignal.timeout(70_000)]));
   if (!isActive(state)) {
     leaveRequest(access);
@@ -828,7 +843,8 @@ async function rejoin(state) {
   for (const row of state.rows.values()) row.node.remove();
   state.rows.clear();
   if (access.epoch !== state.epoch) {
-    chat.restart();
+    if (channel === state.channel) chat.restart();
+    else chat.reset();
     video.reset();
     okey.reset();
   }
@@ -845,20 +861,50 @@ async function rejoin(state) {
   }
 }
 
+async function changeRoom(state) {
+  const target = state.wanted;
+  const sharing = state.screenStream || state.musicSource;
+  // Yayın ve dosya sesi, oda değişince kendiliğinden başka kişilere gitmesin.
+  if (state.screenStream) await stopMedia(state, 'screen');
+  if (state.musicSource) await stopMedia(state, 'music');
+  if (!isActive(state)) return;
+  try {
+    await rejoin(state, target);
+    if (!isActive(state)) return;
+    el.roomNote.textContent = sharing ? 'Oda değiştirdiğin için paylaşımın durdu.' : '';
+    if (!state.deaf) cue('join');
+  } catch (error) {
+    if (isActive(state)) el.roomNote.textContent = error.status ? error.message : 'Oda değiştirilemedi. Tekrar dene.';
+  } finally {
+    state.wanted = null;
+    if (isActive(state)) rooms.render(state);
+  }
+}
+
 async function syncRoom(state) {
   let revision = -1;
   let cursor = 0;
   let failures = 0;
   while (isActive(state)) {
+    if (state.wanted !== null) {
+      await changeRoom(state);
+      revision = -1;
+      cursor = 0;
+      continue;
+    }
+    state.polling = new AbortController();
     try {
       const result = await api('poll', { token: state.token, revision, cursor, chat: chat.cursor },
-        AbortSignal.any([state.abort.signal, AbortSignal.timeout(21_000)]));
+        AbortSignal.any([state.abort.signal, state.polling.signal, AbortSignal.timeout(21_000)]));
       if (!isActive(state)) return;
       failures = 0;
       state.offline = false;
       state.clockOffset = result.now - Date.now();
       chat.receive(result.messages, state.id);
       if (revision !== result.revision) {
+        const before = state.people;
+        const wasSilenced = Boolean(myself(state)?.silenced);
+        state.people = result.people;
         const ids = new Set(result.people.filter(person => person.id !== state.id).map(person => person.id));
         for (const [id, peer] of state.peers) {
           if (!ids.has(id)) {
@@ -870,13 +916,11 @@ async function syncRoom(state) {
           if (!state.peers.has(id)) addPeer(state, id);
         }
         const hideKey = people => people.map(({ id, hide }) => id + hide.screen + hide.music).join();
-        const hideChanged = hideKey(state.people) !== hideKey(result.people);
-        const wasSilenced = Boolean(myself(state)?.silenced);
-        peopleCues(state, state.people, result.people);
-        state.people = result.people;
+        const hideChanged = hideKey(before) !== hideKey(result.people);
+        peopleCues(state, before, result.people);
         const self = state.people.find(person => person.id === state.id);
         if (self && !state.hideBusy) state.hidden = self.hide;
-        state.capacity = result.capacity;
+        rooms.update(state, result);
         renderPeople(state, result.people);
         video.update(result.watch);
         okey.update(result.okey, state.clockOffset);
@@ -893,6 +937,7 @@ async function syncRoom(state) {
       status(state);
     } catch (err) {
       if (!isActive(state)) return;
+      if (state.wanted !== null) continue;
       state.offline = true;
       status(state);
       if (err.status === 401) {
@@ -974,10 +1019,10 @@ async function enter(withMic) {
       }
     }
     el.lobbyError.textContent = 'Odaya bağlanıyor…';
-    const access = await api('join', { name: el.name.value, room: inviteId(), muted: !stream }, AbortSignal.timeout(70_000));
+    const access = await api('join', { name: el.name.value, room: inviteId(), muted: !stream, ...rooms.remembered(inviteId()) }, AbortSignal.timeout(70_000));
     const state = {
-      ...access, name: el.name.value.trim(), context, stream, muted: !stream, deaf: false, offline: false,
-      rows: new Map(), peers: new Map(), volumes: new Map(), quiet: new Set(), people: [], capacity: 6, abort: new AbortController(), iceServers: stun,
+      channel: 0, ...access, name: el.name.value.trim(), context, stream, muted: !stream, deaf: false, offline: false,
+      rows: new Map(), peers: new Map(), volumes: new Map(), quiet: new Set(), people: [], rooms: [], wanted: null, polling: null, abort: new AbortController(), iceServers: stun,
       hidden: { screen: false, music: false }, hideBusy: false, view: null, sources: [], fresh: new Set(), clockOffset: 0,
     };
     session = state;
@@ -1009,6 +1054,7 @@ async function enter(withMic) {
     video.reset();
     showPane('chat');
     renderPeople(state, []);
+    rooms.render(state);
     refreshMedia(state);
     status(state);
     el.invite.focus();
@@ -1041,6 +1087,7 @@ function exit(message = '', keepInvite = true) {
   session = null;
   state.abort.abort();
   share?.close();
+  rooms.close();
   state.screenStream?.getTracks().forEach(track => track.stop());
   effectBoard?.leave(state);
   cleanMusic(state.musicSource);
