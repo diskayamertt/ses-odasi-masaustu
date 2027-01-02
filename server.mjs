@@ -3,6 +3,17 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createTable } from './okey.mjs';
 
+import createStore from './fx-store.cjs';
+import { homedir } from 'node:os';
+import { resolve } from 'node:path';
+const fxDir = process.env.SEDIR_FX_DIR || (!process.env.RENDER && resolve(homedir(), '.sedir', 'effects'));
+let effects;
+function fxStore() {
+  if (!fxDir) return null;
+  try { return effects ??= createStore(fxDir); }
+  catch { return null; }
+}
+
 const limit = 6;
 const hostOnly = process.env.ROOM_HOST_ONLY === '1';
 // Varsa oda kodları bu anahtarla imzalanır; sunucu yeniden başlasa da eski davetler geçerli kalır.
@@ -17,6 +28,7 @@ const queueLimit = 20;
 for (const [route, file, type] of [
   ['/', 'index.html', 'text/html'],
   ['/style.css', 'style.css', 'text/css'],
+  ['/board.js', 'board.js', 'text/javascript'],
   ['/app.js', 'app.js', 'text/javascript'],
   ['/video.js', 'video.js', 'text/javascript'],
   ['/chat.js', 'chat.js', 'text/javascript'],
@@ -50,7 +62,7 @@ function error(status, message) {
   return Object.assign(new Error(message), { status });
 }
 
-async function readBody(req) {
+async function readBody(req, maxSize = 65_536) {
   if (req.headers['content-type']?.split(';')[0] !== 'application/json') {
     throw error(415, 'JSON isteği bekleniyor.');
   }
@@ -58,7 +70,7 @@ async function readBody(req) {
   let size = 0;
   for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     size += chunk.length;
-    if (size > 65_536) {
+    if (size > maxSize) {
       req.resume();
       throw error(413, 'İstek çok büyük.');
     }
@@ -369,7 +381,7 @@ const server = createServer(async (req, res) => {
     }
     if (req.method !== 'POST' || !path.startsWith('/api/')) return json(res, 404, { error: 'Adres bulunamadı.' });
     if (req.headers['sec-fetch-site'] === 'cross-site') throw error(403, 'İstek reddedildi.');
-    const body = await readBody(req);
+    const body = await readBody(req, path === '/api/effects' ? 1_105_000 : 65_536);
     if (path === '/api/join') {
       if (hostOnly && body.room === null &&
           (req.headers.host !== '127.0.0.1:' + server.address().port || req.headers['cf-connecting-ip'])) {
@@ -380,6 +392,13 @@ const server = createServer(async (req, res) => {
     const member = sessions.get(body.token);
     if (!member) throw error(401, 'Oturum sona erdi.');
     member.seen = Date.now();
+    if (path === '/api/effects') {
+      throttle(member,'effects',60,60000,'Çok hızlı. Biraz bekle.');
+      const store = fxStore();
+      if (!store && body.op === 'info') return json(res,200,{scope:null});
+      if (!store) throw error(503,'Efekt deposu kullanılamıyor.');
+      return json(res,200,store(body));
+    }
     if (path === '/api/poll') return poll(member, body, res);
     if (path === '/api/ice') return json(res, 200, await iceServers(member));
     if (path === '/api/leave') remove(member);
