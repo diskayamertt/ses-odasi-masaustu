@@ -99,6 +99,9 @@ try {
     } });
   });
   await host.goto(base);
+  await host.locator('#lobby .theme select').selectOption('light');
+  await host.reload();
+  assert.equal(await host.locator('html').getAttribute('data-theme'), 'light');
   await host.locator('#name').fill('Ada');
   await host.locator('#listen').click();
   await host.locator('#room').waitFor({ state: 'visible' });
@@ -157,11 +160,16 @@ try {
   await host.locator('#alternates').waitFor({state:'hidden'});
   await guest.locator('#mic').click();
   await guest.locator('#mic').click();
-  await guest.locator('#open-settings').click();
+  await guest.locator('#room .theme select').selectOption('dark');
+  assert.equal(await guest.locator('html').getAttribute('data-theme'), 'dark');
+  await guest.locator('#devices').click();
+  await guest.locator('#refresh-devices').click();
   await guest.selectOption('#input-device','mic2');
   await guest.waitForFunction(() => window.requestedMic === 'mic2' && session.stream.getAudioTracks()[0].enabled === false);
   await guest.selectOption('#output-device','hp');
   await guest.waitForFunction(() => [...document.querySelectorAll('#audio audio')].every(a => a.testOutput === 'hp'));
+  await guest.locator('#test-output').click();
+  await guest.locator('#device-note',{hasText:'Deneme sesi yalnızca sende çalar.'}).waitFor();
   await guest.keyboard.press('Escape');
   // Ayarlar yayın sürerken gönderene uygulanır ve hatırlanır.
   await host.locator('#open-settings').click();
