@@ -64,6 +64,7 @@
       <label class="theme" title="Görünüm"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2" fill="none"/><path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor"/></svg><select aria-label="Tema"><option value="system">Sistem</option><option value="light">Gündüz</option><option value="dark">Gece</option></select></label>
       <p class="marka"><img class="logo" src="/simge.svg" width="38" height="38" alt="">Sedir</p>
       <svg class="land" aria-hidden="true" viewBox="0 0 800 220"><use href="#land"/></svg>
+      <button id="back-home" class="yalin" type="button" hidden>← Ana ekrana dön</button>
       <h1 id="lobby-title">Sedirde yerin hazır.</h1>
       <p id="lobby-detail" class="soluk"></p>
       <form id="join-form">
@@ -88,7 +89,13 @@
         <h2>Odadakiler <small><span id="count"></span></small></h2>
         <ul id="people" aria-label="Odadakiler"></ul>
       </section>
-      <button id="invite" class="davet" type="button"><svg class="ikon" aria-hidden="true"><use href="#i-invite"/></svg><span>Davet et</span></button>
+      <section class="audio-rack" aria-label="Ses aygıtları">
+        <label class="device"><span><svg class="ikon" aria-hidden="true"><use href="#i-mic"/></svg>Mikrofon</span><select id="quick-input" aria-label="Mikrofon girişi"></select></label>
+        <label class="device"><span><svg class="ikon" aria-hidden="true"><use href="#i-headphones"/></svg>Hoparlör / kulaklık</span><select id="quick-output" aria-label="Ses çıkışı"></select></label>
+        <button type="button" id="quick-action">Sesi dene</button>
+        <small role="status" id="quick-note"></small>
+      </section>
+      <button id="invite" title="Davet et" class="davet" type="button"><svg class="ikon" aria-hidden="true"><use href="#i-invite"/></svg><span>Davet et</span></button>
     </aside>
 
     <main class="orta">

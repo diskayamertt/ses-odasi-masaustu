@@ -5,7 +5,9 @@
   const fields = document.querySelectorAll('.theme select');
   let preference = 'system';
   try { preference = localStorage.getItem('sedir-theme') || 'system'; } catch {}
+  preference = window.sedirDesktop?.theme ?? preference;
   function render() {
+    window.sedirDesktop?.setTheme(preference);
     const mode = ['dark', 'light'].includes(preference) ? preference : scheme.matches ? 'dark' : 'light';
     document.documentElement.dataset.theme = mode;
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', mode === 'dark' ? '#10111c' : '#f2f3fb');
@@ -25,7 +27,7 @@ const el = Object.fromEntries([...document.querySelectorAll('[id]')].map(node =>
   node.id.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase()), node,
 ]));
 const inviteId = () => new URL(location.href).searchParams.get('oda');
-const publicHost = (() => {
+const publicHost = window.sedirDesktop?.remote ?? (() => {
   if (location.hostname !== '127.0.0.1') return null;
   const value = new URLSearchParams(location.search).get('yayin');
   return /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/i.test(value ?? '') ? value : null;
@@ -140,7 +142,8 @@ function lobby(message = '') {
   el.lobbyDetail.textContent = invited ? 'Adını yaz ve davet edildiğin odaya katıl.' :
     'Altı kişiye kadar konuş, ekranını paylaş veya birlikte video izle.';
   el.join.querySelector('span').textContent = invited ? 'Odaya katıl' : 'Oda aç';
-  el.newRoom.hidden = !invited;
+  el.newRoom.hidden = !invited || Boolean(window.sedirDesktop);
+  el.backHome.hidden = !window.sedirDesktop;
   el.lobbyError.textContent = message;
 }
 
@@ -855,7 +858,7 @@ function updateControls(state) {
 
 function roomUrl(room, forInvite = false) {
   const url = new URL('/', forInvite && publicHost ? publicHost : location.origin);
-  if (!forInvite && publicHost) url.searchParams.set('yayin', publicHost);
+  if (!forInvite && publicHost && !window.sedirDesktop?.remote) url.searchParams.set('yayin', publicHost);
   url.searchParams.set('oda', room);
   return url.href;
 }
@@ -900,6 +903,7 @@ async function enter(withMic) {
     };
     session = state;
     watchInput(state, stream);
+    el.deviceNote.textContent = '';
     void listDevices(state);
     state.localMeter = audioMeter(state, stream);
     await prepareVoice(state);
@@ -1460,9 +1464,11 @@ el.joinForm.addEventListener('submit', event => {
   void enter(true);
 });
 el.listen.addEventListener('click', () => void enter(false));
+el.backHome.onclick = () => window.sedirDesktop?.home();
 el.leave.addEventListener('click', () => {
   cue('leave');
-  exit('', false);
+  exit('', Boolean(window.sedirDesktop));
+  window.sedirDesktop?.home();
 });
 window.addEventListener('pagehide', () => exit());
 async function copyInvite() {
@@ -1525,11 +1531,40 @@ async function routeOutput(state, id) {
   if (results.some(result => result.status === 'rejected')) throw new Error('Ses çıkışı seçilemedi.');
 }
 
+// İki görünüm de aynı aygıt listesini ve aynı hata yönetimini kullanır.
+function syncRack() {
+  for (const [quick, select] of [[el.quickInput, el.inputDevice], [el.quickOutput, el.outputDevice]]) {
+    quick.replaceChildren(...Array.from(select.options, o => o.cloneNode(true)));
+    quick.value = select.value;
+    quick.disabled = select.disabled;
+    quick.title = quick.selectedOptions[0]?.textContent || '';
+  }
+  const ask = el.refreshDevices.dataset.ask === 'true';
+  el.quickAction.textContent = ask ? 'Mikrofon izni ver' : 'Sesi dene';
+  el.quickAction.disabled = ask ? el.refreshDevices.disabled : el.testOutput.disabled;
+  el.quickNote.textContent = el.deviceNote.textContent || el.deviceHelp.textContent;
+}
+for (const [quick, select] of [[el.quickInput, el.inputDevice], [el.quickOutput, el.outputDevice]]) {
+  quick.onchange = async () => {
+    quick.disabled = true;
+    select.value = quick.value;
+    try { await select.onchange(); }
+    finally { syncRack(); }
+  };
+}
+el.quickAction.onclick = async () => {
+  el.quickAction.disabled = true;
+  try {
+    const action = el.refreshDevices.dataset.ask === 'true' ? el.refreshDevices : el.testOutput;
+    await action.onclick();
+  } finally { syncRack(); }
+};
 async function listDevices(state) {
   if (!state) return;
   if (!navigator.mediaDevices?.enumerateDevices) {
     el.deviceHelp.textContent = 'Ses aygıtları için HTTPS veya masaüstü uygulamasını kullan.';
     el.inputDevice.disabled = el.outputDevice.disabled = el.refreshDevices.disabled = true;
+    syncRack();
     return;
   }
   try {
@@ -1556,6 +1591,7 @@ async function listDevices(state) {
         el.outputDevice.options.length === 1 ? 'Yalnızca varsayılan çıkış görünüyor. Aygıt bağlantısını ve site izinlerini kontrol et.' : ''
     ].filter(Boolean).join(' ');
   } catch { el.deviceNote.textContent = 'Ses aygıtları listelenemedi.'; }
+  finally { syncRack(); }
 }
 
 navigator.mediaDevices?.addEventListener('devicechange', () => void listDevices(session));
@@ -1581,7 +1617,7 @@ el.refreshDevices.onclick = async () => {
       finally { probe.getTracks().forEach(t => t.stop()); }
     } else await listDevices(state);
   } catch (err) { el.deviceNote.textContent = micError(err); }
-  finally { el.refreshDevices.disabled = false; }
+  finally { el.refreshDevices.disabled = false; syncRack(); }
 };
 el.testOutput.onclick = async () => {
   // Tek bir yerel deneme sesi. WebRTC göndericisine hiçbir iz eklenmez.
@@ -1612,7 +1648,7 @@ el.testOutput.onclick = async () => {
     await test.play();
     el.deviceNote.textContent = 'Deneme sesi yalnızca sende çalar.';
   } catch { el.deviceNote.textContent = 'Deneme sesi çalınamadı. Çıkışı ve izinleri kontrol et.'; }
-  finally { el.testOutput.disabled = false; }
+  finally { el.testOutput.disabled = false; syncRack(); }
 };
 el.inputDevice.onchange = async () => {
   const state = session;
@@ -1628,7 +1664,7 @@ el.inputDevice.onchange = async () => {
   } catch (error) {
     el.inputDevice.value = sound.input;
     el.deviceNote.textContent = micError(error);
-  } finally { el.inputDevice.disabled = false; }
+  } finally { el.inputDevice.disabled = false; syncRack(); }
 };
 el.outputDevice.onchange = async () => {
   const state = session;
@@ -1644,7 +1680,7 @@ el.outputDevice.onchange = async () => {
     sound.output = el.outputDevice.value = old;
     await routeOutput(state, old).catch(() => {});
     el.deviceNote.textContent = 'Ses çıkışı değiştirilemedi. Aygıt iznini kontrol et.';
-  } finally { el.outputDevice.disabled = false; }
+  } finally { el.outputDevice.disabled = false; syncRack(); }
 };
 
 async function openMic(state, id = sound.input) {
@@ -1657,6 +1693,7 @@ async function openMic(state, id = sound.input) {
   state.stream?.getTracks().forEach(item => item.stop());
   state.stream = stream;
   watchInput(state, stream);
+  if (el.refreshDevices.dataset.ask === 'true') void listDevices(state);
   stream.getAudioTracks()[0].enabled = !state.muted;
   state.localMeter?.source.disconnect();
   state.localMeter = audioMeter(state, stream);
