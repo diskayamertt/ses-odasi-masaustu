@@ -1,4 +1,25 @@
 'use strict';
+// Tema tercihini bu cihazda sakla. Sistem seçiliyse işletim sistemini izle.
+(() => {
+  const scheme = matchMedia('(prefers-color-scheme: dark)');
+  const fields = document.querySelectorAll('.theme select');
+  let preference = 'system';
+  try { preference = localStorage.getItem('sedir-theme') || 'system'; } catch {}
+  function render() {
+    const mode = ['dark', 'light'].includes(preference) ? preference : scheme.matches ? 'dark' : 'light';
+    document.documentElement.dataset.theme = mode;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', mode === 'dark' ? '#10111c' : '#f2f3fb');
+    for (const field of fields) field.value = preference;
+  }
+  for (const field of fields) field.addEventListener('change', () => {
+    preference = field.value;
+    try { localStorage.setItem('sedir-theme', preference); } catch {}
+    render();
+  });
+  scheme.addEventListener('change', render);
+  render();
+})();
+
 
 const el = Object.fromEntries([...document.querySelectorAll('[id]')].map(node => [
   node.id.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase()), node,
@@ -115,9 +136,9 @@ function lobby(message = '') {
   const invited = inviteId() !== null;
   el.lobby.hidden = false;
   el.room.hidden = true;
-  el.lobbyTitle.textContent = 'Sedirde yerin hazır.';
+  el.lobbyTitle.textContent = invited ? 'Sohbete katıl' : 'Kendi odanı aç';
   el.lobbyDetail.textContent = invited ? 'Adını yaz ve davet edildiğin odaya katıl.' :
-    'Altı kişilik oda. Konuş, ekranını yayınla, birlikte video izle.';
+    'Altı kişiye kadar konuş, ekranını paylaş veya birlikte video izle.';
   el.join.querySelector('span').textContent = invited ? 'Odaya katıl' : 'Oda aç';
   el.newRoom.hidden = !invited;
   el.lobbyError.textContent = message;
@@ -1380,7 +1401,7 @@ setInterval(() => {
 
 el.streamSettings.addEventListener('submit', event => event.preventDefault());
 el.streamSettings.addEventListener('change', event => {
-  if ([el.inputDevice, el.outputDevice].includes(event.target)) return;
+  if ([el.inputDevice, el.outputDevice].includes(event.target)) return; 
   if (event.target === el.cues) {
     sound.cues = el.cues.checked;
     try { localStorage.setItem('sedir-ses', JSON.stringify(sound)); } catch {}
@@ -1505,7 +1526,12 @@ async function routeOutput(state, id) {
 }
 
 async function listDevices(state) {
-  if (!state || !navigator.mediaDevices?.enumerateDevices) return;
+  if (!state) return;
+  if (!navigator.mediaDevices?.enumerateDevices) {
+    el.deviceHelp.textContent = 'Ses aygıtları için HTTPS veya masaüstü uygulamasını kullan.';
+    el.inputDevice.disabled = el.outputDevice.disabled = el.refreshDevices.disabled = true;
+    return;
+  }
   try {
     const devices = await navigator.mediaDevices.enumerateDevices();
     if (!isActive(state)) return;
@@ -1518,18 +1544,76 @@ async function listDevices(state) {
         saveDevices();
         if (kind === 'output') await routeOutput(state, '');
       }
-      select.value = sound[kind] || '';
+      select.value = available.some(d => d.deviceId === sound[kind]) ? sound[kind] : '';
     }
     el.outputDevice.disabled = !HTMLMediaElement.prototype.setSinkId;
-    el.deviceNote.textContent = el.outputDevice.disabled ? 'Ses çıkışını sistem ayarlarından seç.' :
-      !state.stream ? 'Tüm aygıtları görmek için mikrofon izni gerekebilir.' : '';
+    const ask = !state.stream && !devices.some(d => d.kind === 'audioinput' && d.label && d.deviceId);
+    el.refreshDevices.textContent = ask ? 'Mikrofon izni ver' : 'Listeyi yenile';
+    el.refreshDevices.dataset.ask = String(ask);
+    el.deviceHelp.textContent = [
+      ask ? 'Aygıt adlarını görmek için mikrofon izni ver. Sesin odaya iletilmez.' : '',
+      el.outputDevice.disabled ? 'Bu tarayıcı çıkış seçimini desteklemiyor. Sistem ses ayarlarını kullan.' :
+        el.outputDevice.options.length === 1 ? 'Yalnızca varsayılan çıkış görünüyor. Aygıt bağlantısını ve site izinlerini kontrol et.' : ''
+    ].filter(Boolean).join(' ');
   } catch { el.deviceNote.textContent = 'Ses aygıtları listelenemedi.'; }
 }
 
 navigator.mediaDevices?.addEventListener('devicechange', () => void listDevices(session));
 el.streamSettings.addEventListener('toggle', event => {
-  if (event.newState === 'open') void listDevices(session);
+  if (event.newState === 'open') {
+    el.deviceNote.textContent = '';
+    el.streamSettings.scrollTop = 0;
+    void listDevices(session);
+  }
 });
+for (const trigger of document.querySelectorAll('[popovertarget="stream-settings"]:not([popovertargetaction])')) {
+  trigger.addEventListener('click', () => el.streamSettings.classList.toggle('quick', trigger === el.devices));
+}
+el.refreshDevices.onclick = async () => {
+  const state = session;
+  if (!state) return;
+  el.refreshDevices.disabled = true;
+  el.deviceNote.textContent = '';
+  try {
+    if (el.refreshDevices.dataset.ask === 'true' && !state.stream) {
+      const probe = await navigator.mediaDevices.getUserMedia({audio: true});
+      try { await listDevices(state); }
+      finally { probe.getTracks().forEach(t => t.stop()); }
+    } else await listDevices(state);
+  } catch (err) { el.deviceNote.textContent = micError(err); }
+  finally { el.refreshDevices.disabled = false; }
+};
+el.testOutput.onclick = async () => {
+  // Tek bir yerel deneme sesi. WebRTC göndericisine hiçbir iz eklenmez.
+  const test = new Audio();
+  const context = session?.context;
+  if (!context) return;
+  el.testOutput.disabled = true;
+  try {
+    await context.resume();
+    if (sound.output) await test.setSinkId(sound.output);
+    const destination = context.createMediaStreamDestination();
+    test.srcObject = destination.stream;
+    const tone = context.createOscillator();
+    const gain = context.createGain();
+    tone.connect(gain).connect(destination);
+    const at = context.currentTime + .05;
+    gain.gain.setValueAtTime(0, at);
+    gain.gain.linearRampToValueAtTime(.08, at + .03);
+    gain.gain.linearRampToValueAtTime(0, at + .5);
+    tone.onended = () => {
+      test.srcObject = null;
+      destination.stream.getTracks().forEach(t => t.stop());
+      tone.disconnect();
+      gain.disconnect();
+    };
+    tone.start(at);
+    tone.stop(at + .65);
+    await test.play();
+    el.deviceNote.textContent = 'Deneme sesi yalnızca sende çalar.';
+  } catch { el.deviceNote.textContent = 'Deneme sesi çalınamadı. Çıkışı ve izinleri kontrol et.'; }
+  finally { el.testOutput.disabled = false; }
+};
 el.inputDevice.onchange = async () => {
   const state = session;
   if (!state) return;
