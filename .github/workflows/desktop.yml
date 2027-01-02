@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: v2.9.1 sürümünü yayınla
+        description: v2.10.0 sürümünü yayınla
         type: boolean
         default: false
 permissions:
@@ -22,6 +22,9 @@ jobs:
           node-version: '24'
       - run: npm install --no-save --no-package-lock playwright
       - run: npx playwright install --with-deps chromium
+      - run: node desktop/prepare.mjs
+      - run: npm install --no-save --no-package-lock playwright electron@45.8.2
+      - run: xvfb-run -a -s "-screen 0 1440x900x24" node desktop/window-test.mjs
       - run: node test/media-smoke.mjs
       - run: node test/room-persistence.mjs
       - run: node test/reconnect.mjs
@@ -115,17 +118,20 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          win=dist/Sedir-2.9.1-win-x64.exe
-          arm=dist/Sedir-2.9.1-mac-arm64.dmg
-          intel=dist/Sedir-2.9.1-mac-x64.dmg
+          win=dist/Sedir-2.10.0-win-x64.exe
+          arm=dist/Sedir-2.10.0-mac-arm64.dmg
+          intel=dist/Sedir-2.10.0-mac-x64.dmg
           for asset in "$win" "$win.blockmap" dist/latest.yml "$arm" "$intel"; do test -s "$asset"; done
           cat > release-notes.md <<'NOTES'
-          ## v2.9.1
+          ## v2.10.0
 
-          - Sedir açılışta ve ardından her 5 dakikada bir yeni sürüm kontrolü yapar.
+          - Giriş ekranı ve oda tek pencerede. Ayrıl düğmesi ana ekrana döner.
+          - Masaüstü uygulaması, davet sunucusunun arayüzü eski olsa bile kurulu sürümün tasarımını kullanır.
+          - Geniş ekranda mikrofon ve hoparlör listeleri sol sütunda. Küçük ekranda Aygıtlar düğmesini kullan.
+          - Gündüz ve gece tercihi oda ile giriş ekranı arasında korunur.
 
           Windows x64, Apple Silicon ve Intel Mac paketleri mevcut. Paketler yayıncı sertifikasıyla imzalanmadığından işletim sistemi ilk açılışta uyarı gösterebilir.
           NOTES
-          gh release create v2.9.1 "$win#Windows x64" "$arm#macOS Apple Silicon" "$intel#macOS Intel" "$win.blockmap" dist/latest.yml --target "$GITHUB_SHA" --title 'Sedir v2.9.1' --notes-file release-notes.md --draft
-          test "$(gh release view v2.9.1 --json assets --jq '.assets | length')" -eq 5
-          gh release edit v2.9.1 --draft=false --latest
+          gh release create v2.10.0 "$win#Windows x64" "$arm#macOS Apple Silicon" "$intel#macOS Intel" "$win.blockmap" dist/latest.yml --target "$GITHUB_SHA" --title 'Sedir v2.10.0' --notes-file release-notes.md --draft
+          test "$(gh release view v2.10.0 --json assets --jq '.assets | length')" -eq 5
+          gh release edit v2.10.0 --draft=false --latest
