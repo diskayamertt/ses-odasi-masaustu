@@ -102,6 +102,14 @@ function createChat({ el, send, addVideo, isVisible }) {
     el.chatText.style.height = Math.min(el.chatText.scrollHeight + 2, 130) + 'px';
   }
 
+  // Sağ tık: seçim yoksa mesajın tamamı seçilir, boş yerde yazı kutusuna geçilir. Menüyü uygulama ya da tarayıcı açar.
+  el.chatScroll.addEventListener('contextmenu', event => {
+    const selection = getSelection();
+    if (!selection.isCollapsed && selection.containsNode(event.target, true)) return;
+    const text = event.target.closest('li')?.querySelector('.mesaj-metin');
+    if (text) selection.selectAllChildren(text);
+    else el.chatText.focus();
+  });
   el.chatScroll.addEventListener('scroll', () => { markSeen(); showUnread(); });
   document.addEventListener('visibilitychange', markSeen);
   el.chatJump.addEventListener('click', () => { toBottom(); markSeen(); });

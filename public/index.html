@@ -13,6 +13,7 @@
   <script type="module" src="/okey-rules.mjs"></script>
   <script defer src="/okey.js"></script>
   <script defer src="/board.js"></script>
+  <script defer src="/share.js"></script>
   <script defer src="/app.js"></script>
 </head>
 <body>
@@ -70,7 +71,8 @@
       <h1 id="lobby-title">Sedirde yerin hazır.</h1>
       <p id="lobby-detail" class="soluk"></p>
       <form id="join-form">
-        <label for="name">Görünen adın</label>
+        <div id="known-name" class="bilinen-ad" hidden><span class="minder" aria-hidden="true"></span><strong></strong><button id="change-name" type="button">Adı değiştir</button></div>
+        <label for="name" id="name-label">Kullanıcı adın</label>
         <input id="name" name="name" required maxlength="24" placeholder="Adını yaz" autocomplete="nickname">
         <button class="ana" id="join" type="submit"><svg class="ikon" aria-hidden="true"><use href="#i-mic"/></svg><span>Oda aç</span></button>
         <button id="listen" type="button"><svg class="ikon" aria-hidden="true"><use href="#i-mic-off"/></svg><span>Mikrofonsuz gir</span></button>
@@ -383,6 +385,27 @@
       <p id="sound-note" class="soluk" hidden>Bu yayın sessiz başladı. Ses için yayını bitirip yeniden başlat.</p>
       <p id="stream-stats" class="soluk sayi"></p>
     </form>
+    <dialog id="share-dialog" class="paylas" aria-labelledby="share-title">
+      <form id="share-form">
+        <div class="settings-top"><h2 id="share-title">Ne yayınlayalım?</h2><button id="share-close" type="button" aria-label="Kapat">×</button></div>
+        <div class="paylas-sekme" role="group" aria-label="Yayın kaynağı">
+          <button id="share-screens" type="button" aria-pressed="true"><svg class="ikon" aria-hidden="true"><use href="#i-screen"/></svg>Ekranlar <span></span></button>
+          <button id="share-windows" type="button" aria-pressed="false"><svg class="ikon" aria-hidden="true"><use href="#i-video"/></svg>Pencereler <span></span></button>
+          <button id="share-refresh" class="yalin" type="button" title="Listeyi yenile" aria-label="Listeyi yenile"><svg class="ikon" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+        </div>
+        <div id="share-sources" role="radiogroup" aria-labelledby="share-title"></div>
+        <p id="share-note" class="soluk" role="status"></p>
+        <div class="paylas-ayar">
+          <fieldset><legend>Görüntü</legend><label><input type="radio" name="share-height" value="1080"><span>1080p</span></label><label><input type="radio" name="share-height" value="2160"><span>4K</span></label></fieldset>
+          <fieldset><legend>Kare hızı</legend><label><input type="radio" name="share-fps" value="30"><span>30</span></label><label><input type="radio" name="share-fps" value="60"><span>60</span></label><label><input type="radio" name="share-fps" value="240"><span>Sınırsız</span></label></fieldset>
+        </div>
+        <div class="paylas-alt">
+          <label class="secim"><input id="share-sound" type="checkbox"> Bilgisayarın sesini de yayınla</label>
+          <button id="share-cancel" type="button">Vazgeç</button>
+          <button id="share-start" type="submit" class="ana" disabled><svg class="ikon" aria-hidden="true"><use href="#i-screen"/></svg>Yayını başlat</button>
+        </div>
+      </form>
+    </dialog>
     <div id="audio"></div>
   </div>
 </body>

@@ -10,7 +10,7 @@ const { once } = require('node:events');
 const files = new Map([
   ['index.html', 'text/html'], ['style.css', 'text/css'], ['simge.svg', 'image/svg+xml'],
   ['rnnoise.wasm', 'application/wasm'],
-  ...['board.js', 'app.js', 'video.js', 'chat.js', 'voice.js', 'cues.js', 'okey.js', 'okey-rules.mjs']
+  ...['board.js', 'share.js', 'app.js', 'video.js', 'chat.js', 'voice.js', 'cues.js', 'okey.js', 'okey-rules.mjs']
     .map(file => [file, 'text/javascript']),
 ]);
 const routes = /^\/api\/(join|leave|poll|ice|signal|watch|chat|okey|media|hide|silence|mute|effects)$/;

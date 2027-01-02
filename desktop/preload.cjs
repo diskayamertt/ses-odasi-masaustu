@@ -9,6 +9,11 @@ if (process.isMainFrame) {
       ...config,
       onUpdate: callback => { ipcRenderer.on('update:status', (_event, value) => callback(value)); },
       update: () => ipcRenderer.invoke('room:update'),
+      savePref: (key, value) => ipcRenderer.send('ui:pref', key, value),
+      ...(config.picker && {
+        sources: () => ipcRenderer.invoke('screen:sources'),
+        chooseSource: id => ipcRenderer.invoke('screen:choose', id),
+      }),
       home: () => ipcRenderer.send('room:home'),
       setTheme: (value, mode) => ipcRenderer.send('ui:theme', value, mode),
       profile: name => ipcRenderer.invoke('fx:profile', name),

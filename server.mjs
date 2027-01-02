@@ -34,6 +34,7 @@ for (const [route, file, type] of [
   ['/chat.js', 'chat.js', 'text/javascript'],
   ['/okey.js', 'okey.js', 'text/javascript'],
   ['/voice.js', 'voice.js', 'text/javascript'],
+  ['/share.js', 'share.js', 'text/javascript'],
   ['/cues.js', 'cues.js', 'text/javascript'],
   ['/simge.svg', 'simge.svg', 'image/svg+xml'],
   ['/rnnoise.wasm', 'rnnoise.wasm', 'application/wasm'],

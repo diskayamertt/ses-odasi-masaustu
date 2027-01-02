@@ -10,6 +10,7 @@ const { randomBytes, createHmac } = require('node:crypto');
 const { join } = require('node:path');
 const { tmpdir } = require('node:os');
 const { pathToFileURL } = require('node:url');
+const { readFileSync, writeFileSync } = require('node:fs');
 const { setTimeout: delay } = require('node:timers/promises');
 
 const tunnelDomain = /^[a-z0-9-]+\.trycloudflare\.com$/i;
@@ -77,6 +78,14 @@ function configurePermissions() {
       callback({});
       return;
     }
+    // Sedir'in kendi sesi hariç bilgisayar sesi: arkadaşların kendilerini yankı olarak duymaz.
+    const audio = request.audioRequested && process.platform === 'win32' ? 'loopbackWithoutChrome' : undefined;
+    const picked = pickedSource;
+    pickedSource = null;
+    if (picked && Date.now() - picked.at < 10_000) {
+      callback({ video: { id: picked.id, name: picked.name }, ...(audio && { audio }) });
+      return;
+    }
     try {
       const sources = (await desktopCapturer.getSources({
         types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 },
@@ -95,13 +104,68 @@ function configurePermissions() {
         cancelId: sources.length,
         noLink: true,
       });
-      // Sedir'in kendi sesi hariç bilgisayar sesi: arkadaşların kendilerini yankı olarak duymaz.
-      const audio = request.audioRequested && process.platform === 'win32' ? 'loopbackWithoutChrome' : undefined;
       callback(sources[response] ? { video: sources[response], ...(audio && { audio }) } : {});
     } catch {
       callback({});
     }
   }, { useSystemPicker: true });
+}
+
+// Odadaki yayın penceresinin listesi. Mac'te sistemin kendi seçicisi kullanılır.
+let pickedSource = null;
+let listedSources = new Map();
+async function listSources() {
+  const own = launcher.getMediaSourceId();
+  const found = (await desktopCapturer.getSources({
+    types: ['screen', 'window'], thumbnailSize: { width: 400, height: 225 }, fetchWindowIcons: true,
+  })).filter(source => source.id !== own && source.name);
+  let screens = 0;
+  const only = found.filter(source => source.id.startsWith('screen:')).length === 1;
+  const list = found.map(source => {
+    const screen = source.id.startsWith('screen:');
+    return {
+      id: source.id, kind: screen ? 'screen' : 'window',
+      name: screen ? (only ? 'Ekranın tamamı' : 'Ekran ' + ++screens) : source.name,
+      image: source.thumbnail.isEmpty() ? null : source.thumbnail.toJPEG(80),
+      icon: source.appIcon && !source.appIcon.isEmpty() ? source.appIcon.toPNG() : null,
+    };
+  });
+  listedSources = new Map(list.map(source => [source.id, source.name]));
+  return list;
+}
+
+// Her açılışta adresi değişen oda sayfasının tercihleri burada saklanır.
+const prefKeys = ['sedir-name', 'sedir-ses', 'sedir-yayin', 'sedir-yan', 'sedir-video-volume'];
+const prefsFile = () => join(app.getPath('userData'), 'tercihler.json');
+let prefs = {};
+function loadPrefs() {
+  try {
+    const saved = JSON.parse(readFileSync(prefsFile(), 'utf8'));
+    prefs = Object.fromEntries(prefKeys.filter(key => typeof saved[key] === 'string').map(key => [key, saved[key]]));
+  } catch {}
+}
+function savePref(key, value) {
+  if (!prefKeys.includes(key) || typeof value !== 'string' || value.length > 1000 || prefs[key] === value) return;
+  prefs[key] = value;
+  try { writeFileSync(prefsFile(), JSON.stringify(prefs)); } catch {}
+}
+
+// Electron sağ tık menüsünü kendisi açmaz.
+function showContextMenu(contents, params) {
+  const { editFlags, isEditable, linkURL, selectionText } = params;
+  const paste = async () => {
+    if (!isEditable) await contents.executeJavaScript("document.querySelector('#chat-text')?.focus()");
+    contents.paste();
+  };
+  const items = [
+    isEditable && { label: 'Kes', enabled: editFlags.canCut, click: () => contents.cut() },
+    (isEditable || selectionText) && { label: 'Kopyala', enabled: Boolean(selectionText), click: () => contents.copy() },
+    (isEditable || activeRoom) && { label: isEditable ? 'Yapıştır' : 'Mesaj kutusuna yapıştır', click: () => void paste() },
+    isEditable && { label: 'Tümünü seç', enabled: editFlags.canSelectAll, click: () => contents.selectAll() },
+    /^https?:/.test(linkURL) && { label: 'Bağlantıyı kopyala', click: () => clipboard.writeText(linkURL) },
+  ].filter(Boolean);
+  if (!items.length) return;
+  Menu.buildFromTemplate(items).popup({ window: launcher });
 }
 
 function makeWindow(options = {}, preload, preferences = {}) {
@@ -406,7 +470,7 @@ function startUpdates() {
 
 function showLauncher() {
   if (launcher && !launcher.isDestroyed()) return launcher.focus();
-  launcher = makeWindow({ width: 610, height: 680, minWidth: 425, minHeight: 475 }, join(__dirname, 'preload.cjs'), { backgroundThrottling: false });
+  launcher = makeWindow({ width: 610, height: 740, minWidth: 425, minHeight: 475 }, join(__dirname, 'preload.cjs'), { backgroundThrottling: false });
   const contents = launcher.webContents;
   contents.setWindowOpenHandler(({ url }) => {
     if (activeRoom) void openLink(launcher, url);
@@ -415,6 +479,7 @@ function showLauncher() {
   for (const event of ['will-navigate', 'will-redirect']) {
     contents.on(event, e => e.preventDefault());
   }
+  contents.on('context-menu', (_event, params) => showContextMenu(contents, params));
   contents.on('did-navigate-in-page', (_event, target, mainFrame) => {
     if (!mainFrame || !activeRoom || originOf(target) !== activeRoom.origin) return;
     const url = new URL(target);
@@ -455,7 +520,8 @@ function launcherOnly(handler) {
 
 app.whenReady().then(() => {
   configurePermissions();
-  Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate([{role:'appMenu'}]) : null);
+  loadPrefs();
+  Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate([{role:'appMenu'},{role:'editMenu'}]) : null);
   const fs = require('node:fs');
   let localStore;
   const isRoom = event => activeRoom && event.sender === launcher?.webContents &&
@@ -476,7 +542,18 @@ app.whenReady().then(() => {
   });
   ipcMain.on('ui:config', event => {
     event.returnValue = event.sender === launcher?.webContents && event.senderFrame === event.sender.mainFrame
-      ? { theme, platform: process.platform, version: app.getVersion(), remote: activeRoom?.client ? activeRoom.upstream : null } : null;
+      ? { theme, platform: process.platform, version: app.getVersion(), prefs, picker: Boolean(activeRoom) && process.platform !== 'darwin', remote: activeRoom?.client ? activeRoom.upstream : null } : null;
+  });
+  ipcMain.on('ui:pref', (event, key, value) => {
+    if (event.sender === launcher?.webContents && event.senderFrame === event.sender.mainFrame) savePref(key, value);
+  });
+  ipcMain.handle('screen:sources', event => {
+    if (!isRoom(event)) throw Error('İstek reddedildi.');
+    return listSources();
+  });
+  ipcMain.handle('screen:choose', (event, id) => {
+    if (!isRoom(event) || !listedSources.has(id)) throw Error('İstek reddedildi.');
+    pickedSource = { id, name: listedSources.get(id), at: Date.now() };
   });
   ipcMain.on('ui:theme', (event, value, mode) => {
     if (event.sender === launcher?.webContents && event.senderFrame === event.sender.mainFrame &&

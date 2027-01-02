@@ -173,13 +173,13 @@ try {
   await guest.keyboard.press('Escape');
   // Ayarlar yayın sürerken gönderene uygulanır ve hatırlanır.
   await host.locator('#open-settings').click();
-  await host.getByText('4K', { exact: true }).click();
-  await host.getByText('30 fps', { exact: true }).click();
+  await host.locator('#stream-settings').getByText('4K', { exact: true }).click();
+  await host.locator('#stream-settings').getByText('30 fps', { exact: true }).click();
   await host.waitForFunction(() => window.lastConstraints?.height.max === 2160 && window.lastConstraints.frameRate.max === 30);
   await host.getByText('Giden: ').waitFor();
   assert.match(await host.evaluate(() => localStorage.getItem('sedir-yayin')), /"height":2160,"fps":30/);
-  await host.getByText('1080p', { exact: true }).click();
-  await host.getByText('60 fps', { exact: true }).click();
+  await host.locator('#stream-settings').getByText('1080p', { exact: true }).click();
+  await host.locator('#stream-settings').getByText('60 fps', { exact: true }).click();
   await host.keyboard.press('Escape');
   await guest.locator('#live-quality', { hasText: 'fps' }).waitFor();
 

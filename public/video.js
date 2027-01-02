@@ -209,7 +209,7 @@ function createVideoRoom({ el, send, isDeaf, onChange }) {
   });
   el.videoVolume.addEventListener('input', () => {
     applyVolume();
-    try { localStorage.setItem('sedir-video-volume', el.videoVolume.value); } catch {}
+    try { remember('sedir-video-volume', el.videoVolume.value); } catch {}
   });
   try { el.videoVolume.value = localStorage.getItem('sedir-video-volume') ?? '60'; } catch {}
   setInterval(tick, 500);

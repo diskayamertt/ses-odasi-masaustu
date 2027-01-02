@@ -29,6 +29,18 @@
 })();
 
 
+// Masaüstünde oda her açılışta başka bir yerel adreste çalışır ve tarayıcı deposu boş gelir.
+// Bu yüzden tercihler uygulamanın kendi dosyasında durur. Aygıt kimlikleri adrese bağlıdır, taşınmaz.
+for (const [key, value] of Object.entries(window.sedirDesktop?.prefs ?? {})) {
+  try {
+    localStorage.setItem(key, key === 'sedir-ses' ? JSON.stringify({ ...JSON.parse(value), input: '', output: '' }) : value);
+  } catch {}
+}
+function remember(key, value) {
+  window.sedirDesktop?.savePref(key, value);
+  localStorage.setItem(key, value);
+}
+
 const el = Object.fromEntries([...document.querySelectorAll('[id]')].map(node => [
   node.id.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase()), node,
 ]));
@@ -181,12 +193,31 @@ async function addVideo(url) {
   } catch (error) { return error.message; }
 }
 
+// Ad bir kez yazılır; sonraki girişlerde yalnızca gösterilir.
+function showName(editing = false) {
+  const name = el.name.value.trim();
+  const known = Boolean(name) && !editing;
+  el.knownName.hidden = !known;
+  el.name.hidden = el.nameLabel.hidden = known;
+  if (known) {
+    el.knownName.querySelector('.minder').textContent = initial(name);
+    el.knownName.querySelector('strong').textContent = name;
+  }
+  return known;
+}
+el.changeName.addEventListener('click', () => {
+  showName(true);
+  el.name.focus();
+  el.name.select();
+});
+
 function lobby(message = '') {
   const invited = inviteId() !== null;
   el.lobby.hidden = false;
   el.room.hidden = true;
   el.lobbyTitle.textContent = invited ? 'Sohbete katıl' : 'Kendi odanı aç';
-  el.lobbyDetail.textContent = invited ? 'Adını yaz ve davet edildiğin odaya katıl.' :
+  const known = showName();
+  el.lobbyDetail.textContent = invited ? (known ? 'Davet edildiğin odaya katıl.' : 'Adını yaz ve davet edildiğin odaya katıl.') :
     'Altı kişiye kadar konuş, ekranını paylaş veya birlikte video izle.';
   el.join.querySelector('span').textContent = invited ? 'Odaya katıl' : 'Oda aç';
   el.newRoom.hidden = !invited || Boolean(window.sedirDesktop);
@@ -963,7 +994,7 @@ async function enter(withMic) {
     });
     state.meterTimer = setInterval(() => updateMeters(state), 100);
     history.replaceState(null, '', roomUrl(state.room));
-    try { localStorage.setItem('sedir-name', el.name.value.trim()); } catch {}
+    try { remember('sedir-name', el.name.value.trim()); } catch {}
     el.lobby.hidden = true;
     el.room.hidden = false;
     effectBoard?.enter(state);
@@ -1009,6 +1040,7 @@ function exit(message = '', keepInvite = true) {
   if (!state) return;
   session = null;
   state.abort.abort();
+  share?.close();
   state.screenStream?.getTracks().forEach(track => track.stop());
   effectBoard?.leave(state);
   cleanMusic(state.musicSource);
@@ -1028,7 +1060,7 @@ function exit(message = '', keepInvite = true) {
   el.people.replaceChildren();
   if (!keepInvite) history.replaceState(null, '', publicHost ? '/?yayin=' + encodeURIComponent(publicHost) : '/');
   lobby(message);
-  el.name.focus();
+  (el.name.hidden ? el.join : el.name).focus();
 }
 
 function streamLevel() {
@@ -1389,7 +1421,7 @@ function setSide(open) {
   const label = open ? 'Sohbeti gizle' : 'Sohbeti göster';
   el.sideToggle.title = label;
   el.sideToggle.setAttribute('aria-label', label);
-  try { localStorage.setItem('sedir-yan', open ? 'acik' : 'kapali'); } catch {}
+  try { remember('sedir-yan', open ? 'acik' : 'kapali'); } catch {}
   if (open && el.room.dataset.pane === 'chat') chat.opened();
 }
 el.sideToggle.addEventListener('click', () => setSide(el.room.classList.contains('yan-kapali')));
@@ -1459,7 +1491,7 @@ el.streamSettings.addEventListener('change', event => {
   if ([el.inputDevice, el.outputDevice].includes(event.target)) return; 
   if (event.target === el.cues) {
     sound.cues = el.cues.checked;
-    try { localStorage.setItem('sedir-ses', JSON.stringify(sound)); } catch {}
+    try { remember('sedir-ses', JSON.stringify(sound)); } catch {}
     cue('micOn');
     return;
   }
@@ -1470,7 +1502,7 @@ el.streamSettings.addEventListener('change', event => {
     return;
   }
   const { height, fps } = streamChoice();
-  try { localStorage.setItem('sedir-yayin', JSON.stringify({ height, fps, sound: el.sendSound.checked })); } catch {}
+  try { remember('sedir-yayin', JSON.stringify({ height, fps, sound: el.sendSound.checked })); } catch {}
   if (!session?.screenStream) return;
   if (event.target === el.sendSound) {
     for (const track of session.screenStream.getAudioTracks()) track.enabled = el.sendSound.checked;
@@ -1491,8 +1523,13 @@ function toggleScreen() {
   if (!state || state.screenBusy) return;
   el.roomNote.textContent = '';
   if (state.screenStream) void stopMedia(state, 'screen');
+  else if (share) share.open();
   else void shareScreen(state);
 }
+// Tarayıcılar ve Mac kendi seçim penceresini açar.
+const share = window.sedirDesktop?.sources ? createShare({
+  el, desktop: window.sedirDesktop, start: () => { if (session && !session.screenStream) void shareScreen(session); },
+}) : null;
 for (const button of [el.screen, el.emptyScreen, el.endScreen]) button.addEventListener('click', toggleScreen);
 el.musicFile.addEventListener('change', () => session && refreshMedia(session));
 el.musicStart.addEventListener('click', () => {
@@ -1559,7 +1596,7 @@ el.sound.addEventListener('click', () => {
   updateControls(state);
 });
 function saveDevices() {
-  try { localStorage.setItem('sedir-ses', JSON.stringify(sound)); } catch {}
+  try { remember('sedir-ses', JSON.stringify(sound)); } catch {}
 }
 
 function watchInput(state, stream) {
@@ -1756,7 +1793,7 @@ async function openMic(state, id = sound.input) {
 
 // Ayar değişince mikrofon yeni süzgeçle yeniden açılır; kapalı mikrofon kapalı kalır.
 async function applySound() {
-  try { localStorage.setItem('sedir-ses', JSON.stringify(sound)); } catch {}
+  try { remember('sedir-ses', JSON.stringify(sound)); } catch {}
   const state = session;
   if (!state) return;
   for (const peer of state.peers.values()) void routeVoice(state, peer);

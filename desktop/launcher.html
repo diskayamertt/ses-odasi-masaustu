@@ -72,6 +72,11 @@ button:active:enabled { transform:translateY(1px); }
     button:disabled { opacity:.6; }
     input { background:var(--zemin); border-color:var(--cizgi); }
     #status { font-size:13px; }
+    .kimlik { clear:both; }
+    .kimlik { display:flex; flex-wrap:wrap; align-items:center; gap:4px 14px; }
+    .kimlik label { margin:0; font-weight:650; }
+    .kimlik input { width:auto; }
+    .kimlik p { flex-basis:100%; margin:4px 0 0; font-size:13px; }
     :focus-visible { outline-color:var(--vurgu); }
   .window-strip { app-region:drag; -webkit-app-region:drag; display:flex; align-items:center; gap:9px; height:38px; background:var(--zemin); color:var(--metin); font:600 13px system-ui; padding:0 152px 0 15px; user-select:none; border-bottom:1px solid var(--cizgi); }
 .window-strip[hidden]{display:none}
@@ -90,6 +95,11 @@ button:active:enabled { transform:translateY(1px); }
       <p id="update-text"></p>
       <button id="update-run" type="button" class="primary" hidden></button>
     </div>
+    <section class="kimlik">
+      <label for="user-name">Kullanıcı adın</label>
+      <input id="user-name" maxlength="24" placeholder="Adını bir kez yaz" autocomplete="off" spellcheck="false">
+      <p id="name-note" role="status"></p>
+    </section>
     <section id="saved" hidden>
       <h2><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-7 8 7v9H4zM10 20v-6h4v6"/></svg>Kalıcı odaların</h2>
       <p>Adresleri değişmez. Bir süre boş kalan odanın açılması yaklaşık 1 dakika sürebilir.</p>

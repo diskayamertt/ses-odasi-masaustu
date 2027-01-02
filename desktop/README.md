@@ -29,6 +29,9 @@ indirme sayfası açılır. Güncellemeler bu deponun son GitHub sürümünden g
   bir katılımcı paylaşabilir. Windows uygulamasında bilgisayarın sesi de gider,
   odadaki konuşmalar yayına karışmaz. Mac uygulamasında yayın sessizdir. Yayın **Perde**'de görünür;
   **Tam ekran** düğmesi, çift tıklama veya F tuşu tam ekranı açar.
+- Kullanıcı adını ana ekranda bir kez yaz; her odaya o adla girersin.
+- Windows’ta **Yayın** düğmesi önizlemeli bir pencere açar. Ekranı ya da pencereyi seç, **Yayını başlat** de.
+- Sohbette sağ tıkla kopyalayıp yapıştırabilirsin.
 - **Ayarlar** ile 1080p ya da 4K, 30 fps, 60 fps ya da **Sınırsız** seçilir; yayın sürerken de
   değişir. Yayın sesi izleyende ayrıca kısılır. Her izleyiciye ayrı kopya gider:
   1080p 60 fps kişi başı 12 Mb/sn'ye, 4K 60 fps 40 Mb/sn'ye, 4K Sınırsız 60 Mb/sn'ye kadar yükleme

@@ -37,6 +37,17 @@ const link = byId('link');
 const form = byId('join');
 const feedback = byId('feedback');
 
+// Ad burada bir kez yazılır, odaların hepsinde hazır gelir.
+const userName = byId('user-name');
+const nameKey = 'sedir-name';
+const showNote = () => { byId('name-note').textContent = userName.value.trim() ? 'Kaydedildi. Odalara bu adla girersin.' : 'Yazdığın ad kaydedilir, her girişte yeniden sorulmaz.'; };
+userName.value = window.sedirDesktop.prefs[nameKey] ?? '';
+showNote();
+userName.addEventListener('input', () => {
+  window.sedirDesktop.savePref(nameKey, userName.value.trim());
+  showNote();
+});
+
 window.rooms.onStatus(({ message, busy, active, reopen }) => {
   byId('status').textContent = message;
   start.disabled = busy || (active && !reopen);
