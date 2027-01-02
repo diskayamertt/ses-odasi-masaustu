@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: v2.13.0 sürümünü yayınla
+        description: v2.13.1 sürümünü yayınla
         type: boolean
         default: false
 permissions:
@@ -29,6 +29,7 @@ jobs:
       - run: node test/room-persistence.mjs
       - run: node test/reconnect.mjs
       - run: node test/rooms.mjs
+      - run: node test/mac-update.mjs
       - run: node test/okey.mjs
       - run: node test/okey-ui.mjs
       - run: node test/voice.mjs
@@ -90,6 +91,10 @@ jobs:
       - run: npm run dist -- ${{ matrix.target }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Mac güncellemesini gerçek paketle dene
+        if: runner.os == 'macOS'
+        working-directory: .
+        run: node test/mac-update.mjs desktop/dist/*.dmg
       - uses: actions/upload-artifact@v4
         with:
           name: Sedir-${{ matrix.suffix }}
@@ -119,21 +124,21 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          win=dist/Sedir-2.13.0-win-x64.exe
-          arm=dist/Sedir-2.13.0-mac-arm64.dmg
-          intel=dist/Sedir-2.13.0-mac-x64.dmg
+          win=dist/Sedir-2.13.1-win-x64.exe
+          arm=dist/Sedir-2.13.1-mac-arm64.dmg
+          intel=dist/Sedir-2.13.1-mac-x64.dmg
           for asset in "$win" "$win.blockmap" dist/latest.yml "$arm" "$intel"; do test -s "$asset"; done
           cat > release-notes.md <<'NOTES'
-          ## v2.13.0
+          ## v2.13.1
 
-          - Her davette üç oda: soldaki listeden odalar arasında geç. Ses, sohbet, video ve 101 masası her odada ayrıdır.
-          - Oda adlarını siz belirleyin. Adlar sunucu yeniden başlasa da hatırlanır.
-          - Altı kişi sınırı kalktı. Ses ve yayın kişiler arasında doğrudan gittiği için kalabalık odada yayın açanın interneti daha çok yük taşır.
+          - Mac’te de güncelleme uygulamanın içinden: yeni sürüm arkada iner, **Güncelle ve yeniden başlat** ile kurulur.
+          - Mac kullananlar bu sürümü son kez elle indirir ve Sedir’i Uygulamalar klasörüne koyar. Sonraki sürümler kendiliğinden gelir.
+          - Mac, güncellemeden sonra mikrofon ve ekran kaydı iznini yeniden isteyebilir.
 
-          Üç oda için odadaki herkesin güncellemesi, kalıcı Render odasında da yeni sürümün kurulması gerekir.
+          2.13.0 ile gelenler: her davette adlarını sizin koyduğunuz üç oda ve sınırsız kişi.
 
           Windows x64, Apple Silicon ve Intel Mac paketleri mevcut. Paketler yayıncı sertifikasıyla imzalanmadığından işletim sistemi ilk açılışta uyarı gösterebilir.
           NOTES
-          gh release create v2.13.0 "$win#Windows x64" "$arm#macOS Apple Silicon" "$intel#macOS Intel" "$win.blockmap" dist/latest.yml --target "$GITHUB_SHA" --title 'Sedir v2.13.0' --notes-file release-notes.md --draft
-          test "$(gh release view v2.13.0 --json assets --jq '.assets | length')" -eq 5
-          gh release edit v2.13.0 --draft=false --latest
+          gh release create v2.13.1 "$win#Windows x64" "$arm#macOS Apple Silicon" "$intel#macOS Intel" "$win.blockmap" dist/latest.yml --target "$GITHUB_SHA" --title 'Sedir v2.13.1' --notes-file release-notes.md --draft
+          test "$(gh release view v2.13.1 --json assets --jq '.assets | length')" -eq 5
+          gh release edit v2.13.1 --draft=false --latest

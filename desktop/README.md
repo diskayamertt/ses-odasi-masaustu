@@ -20,8 +20,9 @@ başlatmak beklemeyi baştan başlatır.
 
 Sedir açılınca ve sonra dört saatte bir yeni sürüme bakar. Windows'ta yeni sürüm
 kendiliğinden iner; ana ekrandaki **Güncelle ve yeniden başlat** ile hemen, basmazsan
-uygulamayı kapatınca kurulur. Mac paketi imzasız olduğundan yalnızca haber verilir ve
-indirme sayfası açılır. Güncellemeler bu deponun son GitHub sürümünden gelir.
+uygulamayı kapatınca kurulur. Mac'te de yeni sürüm iner ve aynı düğmeyle kurulur; bunun için
+Sedir **Uygulamalar** klasöründe olmalıdır, yoksa indirme sayfası açılır. Mac güncellemeden
+sonra mikrofon iznini yeniden sorabilir. Güncellemeler bu deponun son GitHub sürümünden gelir.
 
 ## Oda kontrolleri
 

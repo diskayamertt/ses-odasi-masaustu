@@ -74,9 +74,9 @@ if (window.sedirDesktop?.onUpdate) {
     el.updateNow.hidden = !ready;
     el.updateNow.textContent = action;
     el.updateDetail.textContent = !ready ? 'İndirme sürerken sohbete devam edebilirsin.'
-      : desktop.platform === 'darwin' ? 'Mac paketini GitHub üzerinden indirebilirsin.'
+      : action.startsWith('İndirme') ? 'Mac paketini GitHub üzerinden indirebilirsin.'
       : hosting ? 'Şimdi güncellersen bu bilgisayarda açtığın oda herkes için kapanacak.'
-      : 'Şimdi güncellersen odadan ayrılırsın. Ertelersen uygulamayı kapatınca güncelleme kurulur.';
+      : 'Şimdi güncellersen odadan ayrılırsın. ' + (desktop.platform === 'darwin' ? 'Ertelersen sonraki açılışta hazır bekler.' : 'Ertelersen uygulamayı kapatınca güncelleme kurulur.');
     if (panel.matches(':popover-open')) positionUpdate();
   });
   el.updateNow.onclick = async () => {

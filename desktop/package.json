@@ -1,12 +1,12 @@
 {
   "name": "sedir-desktop",
-  "version": "2.13.0",
+  "version": "2.13.1",
   "description": "Bilgisayarından sesli oda barındıran masaüstü istemcisi",
   "author": "Sedir",
   "private": true,
   "main": "main.cjs",
   "scripts": {
-    "check": "node --check main.cjs && node --check preload.cjs && node --check launcher.js",
+    "check": "node --check main.cjs && node --check mac-update.cjs && node --check preload.cjs && node --check launcher.js",
     "start": "node prepare.mjs && electron .",
     "dist": "node prepare.mjs && electron-builder --publish never"
   },
@@ -25,6 +25,7 @@
     "files": [
       "main.cjs",
       "client.cjs",
+      "mac-update.cjs",
       "preload.cjs",
       "launcher.html",
       "sedir.png",

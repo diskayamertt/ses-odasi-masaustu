@@ -4,6 +4,7 @@ const {
   app, BrowserWindow, Menu, clipboard, desktopCapturer, dialog, ipcMain, net, session, shell, systemPreferences, utilityProcess, webContents,
 } = require('electron');
 const { roomClient } = require('./client.cjs');
+const macUpdate = require('./mac-update.cjs');
 const { spawn } = require('node:child_process');
 const { mkdtemp, readFile, rm, writeFile } = require('node:fs/promises');
 const { randomBytes, createHmac } = require('node:crypto');
@@ -418,25 +419,29 @@ function showUpdate(changes = {}) {
   }
 }
 
+async function confirmUpdate(later) {
+  if (!windows.size && !host) return true;
+  const { response } = await dialog.showMessageBox(launcher, {
+    type: 'question', title: 'Güncelle', message: 'Güncelleme açık odandan çıkarır.',
+    detail: (host ? 'Bu bilgisayarda açtığın oda herkes için kapanacak. ' : '') + later,
+    buttons: ['Şimdi güncelle', 'Daha sonra'], defaultId: 1, cancelId: 1, noLink: true,
+  });
+  return response === 0;
+}
+
+function showProgress(percent) {
+  const progress = Math.max(0, Math.min(100, Math.round(percent) || 0));
+  showUpdate({ message: 'Yeni sürüm indiriliyor, %' + progress, percent: progress, action: '', run: null });
+}
+
 // Windows'ta yeni sürüm arkada iner; düğmeyle hemen, yoksa uygulama kapanınca kurulur.
 function watchWindowsUpdates() {
   const { autoUpdater } = require('electron-updater');
-  autoUpdater.on('download-progress', ({ percent }) => {
-    const progress = Math.max(0, Math.min(100, Math.round(percent) || 0));
-    showUpdate({ message: 'Yeni sürüm indiriliyor, %' + progress, percent: progress, action: '', run: null });
-  });
+  autoUpdater.on('download-progress', ({ percent }) => showProgress(percent));
   autoUpdater.on('update-downloaded', ({ version }) => showUpdate({
     message: 'Sedir ' + version + ' hazır.', percent: null, action: 'Güncelle ve yeniden başlat',
     run: async () => {
-      if (windows.size || host) {
-        const { response } = await dialog.showMessageBox(launcher, {
-          type: 'question', title: 'Güncelle', message: 'Güncelleme açık odandan çıkarır.',
-          detail: (host ? 'Bu bilgisayarda açtığın oda herkes için kapanacak. ' : '') +
-            'Ertelersen yeni sürüm uygulamayı kapatınca kurulur.',
-          buttons: ['Şimdi güncelle', 'Daha sonra'], defaultId: 1, cancelId: 1, noLink: true,
-        });
-        if (response !== 0) return;
-      }
+      if (!await confirmUpdate('Ertelersen yeni sürüm uygulamayı kapatınca kurulur.')) return;
       await stopHost();
       autoUpdater.quitAndInstall(true, true);
     },
@@ -458,19 +463,56 @@ function watchWindowsUpdates() {
   };
 }
 
-// macOS imzasız uygulamanın kendini güncellemesine izin vermez; indirme sayfası açılır.
-async function checkMacUpdate() {
-  try {
-    const response = await net.fetch('https://api.github.com/repos/diskayamertt/ses-odasi-masaustu/releases/latest');
-    const latest = (await response.json()).tag_name?.match(/^v(\d+\.\d+\.\d+)$/)?.[1];
-    if (!latest || latest.localeCompare(app.getVersion(), 'en', { numeric: true }) <= 0) return;
-    showUpdate({ message: 'Sedir ' + latest + ' çıktı.', action: 'İndirme sayfasını aç', run: () => shell.openExternal(releases) });
-  } catch {}
+// Mac'te de yeni sürüm arkada iner. Uygulama yerinde değiştirilemiyorsa indirme sayfası açılır.
+function watchMacUpdates() {
+  const openPage = () => shell.openExternal(releases);
+  let busy = false;
+  let manual = '';
+  return async () => {
+    if (busy || (update.run && !manual)) return;
+    busy = true;
+    try {
+      const response = await net.fetch('https://api.github.com/repos/diskayamertt/ses-odasi-masaustu/releases/latest');
+      const release = await response.json();
+      const latest = release.tag_name?.match(/^v(\d+\.\d+\.\d+)$/)?.[1];
+      if (!latest || latest === manual || latest.localeCompare(app.getVersion(), 'en', { numeric: true }) <= 0) return;
+      const byHand = message => {
+        manual = latest;
+        showUpdate({ message, percent: null, action: 'İndirme sayfasını aç', run: openPage });
+      };
+      const asset = macUpdate.pickAsset(release, process.arch);
+      const bundle = await macUpdate.installedBundle(process.execPath);
+      if (!asset) return byHand('Sedir ' + latest + ' çıktı.');
+      if (!bundle) return byHand('Sedir ' + latest + ' çıktı. Kendiliğinden güncellenmesi için Sedir’i Uygulamalar klasörüne taşı.');
+      manual = '';
+      const dmg = await macUpdate.download(asset, join(app.getPath('userData'), 'guncelleme'), url => net.fetch(url), progress => {
+        if (progress !== update.percent) showProgress(progress);
+      });
+      showUpdate({
+        message: 'Sedir ' + latest + ' hazır.', percent: null, action: 'Güncelle ve yeniden başlat',
+        run: async () => {
+          if (!await confirmUpdate('Ertelersen yeni sürüm sonraki açılışta hazır bekler.')) return;
+          let work;
+          try { work = await macUpdate.replace(dmg, bundle, latest); }
+          catch { return byHand('Sedir ' + latest + ' kendiliğinden kurulamadı. Paketi elle indir.'); }
+          macUpdate.reopenAfterExit(process.pid, bundle, work);
+          stopping = true;
+          await stopHost().catch(() => {});
+          app.quit();
+        },
+      });
+    } catch {
+      // Bağlantı yoksa sessizce geçilir; sonraki denetimde yeniden denenir.
+      if (!update.run) showUpdate({ message: '', percent: null, action: '', run: null });
+    } finally {
+      busy = false;
+    }
+  };
 }
 
 function startUpdates() {
   if (!app.isPackaged) return;
-  const check = process.platform === 'win32' ? watchWindowsUpdates() : checkMacUpdate;
+  const check = process.platform === 'win32' ? watchWindowsUpdates() : watchMacUpdates();
   void check();
   setInterval(check, updateInterval);
 }
