@@ -12,9 +12,11 @@
   <script defer src="/chat.js"></script>
   <script type="module" src="/okey-rules.mjs"></script>
   <script defer src="/okey.js"></script>
+  <script defer src="/board.js"></script>
   <script defer src="/app.js"></script>
 </head>
 <body>
+  <header class="window-strip" hidden><img alt="" width="20" height="20" src="/simge.svg"><b>Sedir</b><span>Sesli oda</span><small></small></header>
   <svg hidden>
     <symbol id="i-mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
     <symbol id="i-mic-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 9v2a3 3 0 0 0 4.6 2.5M15 11V6a3 3 0 0 0-5.7-1.3M5 11a7 7 0 0 0 11 5.7M19 11a7 7 0 0 1-.6 2.8M12 18v3M4 4l16 16"/></symbol>
@@ -305,6 +307,7 @@
       <button id="devices" type="button" popovertarget="stream-settings" aria-label="Mikrofon ve hoparlör seç" title="Mikrofon ve hoparlör seç"><svg class="ikon" aria-hidden="true"><use href="#i-headphones"/></svg><span>Aygıtlar</span></button>
       <i class="ayrac" aria-hidden="true"></i>
       <button id="screen" type="button" data-kisa="Yayın" aria-pressed="false"><svg class="ikon" aria-hidden="true"><use href="#i-screen"/></svg><span>Yayın</span></button>
+      <button id="fx-open" type="button" popovertarget="fx-panel" title="Kişisel ses paneli" aria-label="Ses paneli"><svg class="ikon" aria-hidden="true"><use href="#i-wave"/></svg><span>Efektler</span></button>
       <button id="video-open" type="button" title="Video aç" aria-label="Video aç"><svg class="ikon" aria-hidden="true"><use href="#i-video"/></svg><span>Video</span></button>
       <button id="okey-open" type="button" data-kisa="101"><svg class="ikon" aria-hidden="true"><use href="#i-okey"/></svg><span>101</span></button>
       <i class="ayrac" aria-hidden="true"></i>
@@ -319,6 +322,19 @@
       <button id="menu-silence" type="button"><svg class="ikon" aria-hidden="true"><use href="#i-ban"/></svg><span></span></button>
       <small>Herkes için susturulanı odadaki herkes yeniden açabilir.</small>
     </div>
+    <section id="fx-panel" popover aria-labelledby="fx-title">
+      <div class="settings-top"><h2 id="fx-title">Ses paneli</h2><button type="button" aria-label="Ses panelini kapat" popovertarget="fx-panel" popovertargetaction="hide">×</button></div>
+      <div class="fx-head"><span id="fx-location"></span><small id="fx-count"></small></div>
+      <p class="soluk">Efekte basınca odadaki herkes duyar. Önce kendin dinlemek için kulaklığa bas.</p>
+      <div id="fx-list"></div>
+      <div class="fx-mix"><label for="fx-volume">Efekt sesi</label><input type="range" id="fx-volume" min="0" max="100" value="65"><output id="fx-level">65%</output><button type="button" disabled id="fx-stop">Durdur</button></div>
+      <form id="fx-add">
+        <label class="fx-upload"><svg class="ikon" aria-hidden="true"><use href="#i-plus"/></svg><span id="fx-filename">Ses dosyası seç</span><input type="file" id="fx-file" required accept="audio/*,.mp3,.wav,.ogg,.m4a"></label>
+        <div><input id="fx-name" aria-label="Efekt adı" maxlength="32" placeholder="Efekt adı" required><button type="submit" id="fx-save" class="ana">Kaydet</button></div>
+        <small>En fazla 12 saniye ve 4 MB. Yalnızca paylaşma hakkın olan sesleri ekle.</small>
+      </form>
+      <p id="fx-message" role="status"></p>
+    </section>
     <form id="stream-settings" class="ayarlar" popover aria-labelledby="settings-label">
       <div class="settings-top"><h2 id="settings-label">Ayarlar</h2><button type="button" aria-label="Ayarları kapat" popovertarget="stream-settings" popovertargetaction="hide">×</button></div>
       <h3><svg class="ikon" aria-hidden="true"><use href="#i-wave"/></svg>Ses aygıtları</h3>

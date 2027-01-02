@@ -534,3 +534,47 @@ summary { display: list-item; padding: 8px 0; cursor: pointer; color: var(--solu
 #quick-note { max-height:54px; overflow:auto; font-size:12px; }
 #quick-note:empty { display:none; }
 @media(max-width:1099px), (max-height:600px) { .audio-rack { display:none; } }
+
+.window-strip { app-region:drag; -webkit-app-region:drag; display:flex; align-items:center; gap:9px; height:38px; background:var(--zemin); color:var(--metin); font:600 13px system-ui; padding:0 152px 0 15px; user-select:none; border-bottom:1px solid var(--cizgi); }
+.window-strip[hidden]{display:none}
+.window-strip.mac { padding-inline:84px 16px; }
+.window-strip span { color:var(--soluk); padding-left:10px; border-left:1px solid var(--cizgi); font-weight:500; }
+.window-strip small { margin-left:auto; font-size:11px; font-weight:500; color:var(--soluk); }
+@media(max-width:530px) { .window-strip small {display:none} }
+
+.window-strip:not([hidden]) ~ .oda { height:calc(100dvh - 38px); }
+.window-strip:not([hidden]) ~ .giris { min-height:calc(100dvh - 38px); }
+.window-strip:not([hidden]) ~ .oda .perde.dolu { top:38px; }
+#fx-panel { box-sizing:border-box; width:min(490px,calc(100vw - 20px)); padding:20px; color:var(--metin); background:var(--panel); border:1px solid var(--cizgi); border-radius:20px; box-shadow:var(--shadow); max-height:calc(100dvh - 65px); overflow:auto; }
+#fx-panel:popover-open { display:grid; gap:14px; grid-template-columns:minmax(0,1fr); }
+#fx-panel::backdrop { background:#09092570; }
+#fx-title { font-size:21px; }
+#fx-panel p, #fx-panel small { font-size:13px; }
+#fx-panel p:empty { display:none; }
+.fx-head,.fx-mix,#fx-add div,.fx-upload { display:flex; align-items:center; gap:10px; }
+.fx-head { justify-content:space-between; color:var(--vurgu); font-weight:600; font-size:13px; }
+#fx-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; max-height:35dvh; overflow:auto; }
+#fx-list:empty::before { content:'İlk efektini aşağıdan ekle.'; grid-column:1 / -1; padding:24px; text-align:center; border:1px dashed var(--kenar); border-radius:12px; color:var(--soluk); }
+.fx-card { display:grid; grid-template-columns:1fr 1fr; padding:4px; border:1px solid var(--cizgi); border-radius:14px; background:var(--zemin); }
+.fx-card button { min-width:0; color:var(--soluk); background:transparent; min-height:34px; font-size:13px; padding:4px; }
+.fx-card button:first-child { grid-column:1/-1; background:var(--yuzey); min-height:60px; color:var(--metin); overflow-wrap:anywhere; font-size:15px; }
+.fx-card button:first-child:hover,.fx-card button.playing { background:var(--brand); color:white; }
+.fx-card button:last-child:hover { color:var(--hata); }
+.fx-card .ikon { color:var(--vurgu); width:18px; }
+.fx-mix { font-size:13px; font-weight:600; }
+#fx-volume { flex:1; min-width:0; }
+#fx-level { min-width:36px; }
+#fx-stop { color:var(--hata); }
+#fx-add { display:grid; gap:10px; border-top:1px solid var(--cizgi); padding-top:14px; }
+#fx-name { min-width:0; }
+.fx-upload { position:relative; justify-content:center; padding:10px; color:var(--vurgu); background:var(--yuzey); border-radius:10px; font-weight:600; }
+.fx-upload:focus-within { outline:2px solid var(--vurgu); }
+#fx-file { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
+#fx-filename { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#fx-message { color:var(--vurgu); overflow-wrap:anywhere; }
+#fx-open { color:var(--vurgu); }
+@media(max-width:480px) {
+  .kumanda button { font-size:9px; }
+  #fx-panel { padding:14px; }
+  .fx-card button { font-size:11px; }
+}

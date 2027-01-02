@@ -1,15 +1,21 @@
 'use strict';
 // Tema tercihini bu cihazda sakla. Sistem seçiliyse işletim sistemini izle.
 (() => {
+  if (window.sedirDesktop) {
+    const strip = document.querySelector('.window-strip');
+    strip.hidden = false;
+    strip.classList.toggle('mac', window.sedirDesktop.platform === 'darwin');
+    strip.querySelector('small').textContent = 'v' + window.sedirDesktop.version;
+  }
   const scheme = matchMedia('(prefers-color-scheme: dark)');
   const fields = document.querySelectorAll('.theme select');
   let preference = 'system';
   try { preference = localStorage.getItem('sedir-theme') || 'system'; } catch {}
   preference = window.sedirDesktop?.theme ?? preference;
   function render() {
-    window.sedirDesktop?.setTheme(preference);
     const mode = ['dark', 'light'].includes(preference) ? preference : scheme.matches ? 'dark' : 'light';
     document.documentElement.dataset.theme = mode;
+    window.sedirDesktop?.setTheme(preference, mode);
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', mode === 'dark' ? '#10111c' : '#f2f3fb');
     for (const field of fields) field.value = preference;
   }
@@ -517,7 +523,7 @@ function applyMutes(state) {
   for (const peer of state.peers.values()) {
     const person = state.people.find(each => each.id === peer.id);
     peer.audio.muted = state.deaf || Boolean(person?.silenced) || state.quiet.has(peer.id);
-    peer.music.muted = state.deaf || state.hidden.music;
+    peer.music.muted = state.deaf || state.hidden.music || Boolean(person?.silenced) || state.quiet.has(peer.id);
     peer.screenAudio.muted = state.deaf || state.hidden.screen || peer.id !== state.focusId;
   }
 }
@@ -555,7 +561,8 @@ async function syncOutgoingTracks(state, peer) {
   await Promise.all([
     voice.sender.replaceTrack(voiceTrack(state)),
     video.sender.replaceTrack(hides(state, peer.id, 'screen') ? null : state.screenStream?.getVideoTracks()[0] ?? null),
-    music.sender.replaceTrack(hides(state, peer.id, 'music') ? null : state.musicSource?.track ?? null),
+    music.sender.replaceTrack(hides(state, peer.id, 'music') || myself(state)?.silenced ? null :
+      state.effect?.destination?.stream.getAudioTracks()[0] ?? state.musicSource?.track ?? null),
     screenAudio.sender.replaceTrack(hides(state, peer.id, 'screen') ? null : state.screenStream?.getAudioTracks()[0] ?? null),
   ]);
 }
@@ -803,7 +810,7 @@ async function syncRoom(state) {
         okey.update(result.okey, state.clockOffset);
         refreshMedia(state);
         updateControls(state);
-        if ((hideChanged && (state.screenStream || state.musicSource)) || wasSilenced !== Boolean(myself(state)?.silenced)) void syncAllTracks(state);
+        if ((hideChanged && (state.screenStream || state.musicSource || state.effect)) || wasSilenced !== Boolean(myself(state)?.silenced)) void syncAllTracks(state);
         revision = result.revision;
       }
       for (const message of result.signals) {
@@ -918,6 +925,7 @@ async function enter(withMic) {
     try { localStorage.setItem('sedir-name', el.name.value.trim()); } catch {}
     el.lobby.hidden = true;
     el.room.hidden = false;
+    effectBoard?.enter(state);
     el.manualInvite.hidden = true;
     el.roomNote.textContent = '';
     updateControls(state);
@@ -961,6 +969,7 @@ function exit(message = '', keepInvite = true) {
   session = null;
   state.abort.abort();
   state.screenStream?.getTracks().forEach(track => track.stop());
+  effectBoard?.leave(state);
   cleanMusic(state.musicSource);
   el.alternates.replaceChildren();
   el.screenView.srcObject = null;
@@ -1295,6 +1304,7 @@ async function shareMusic(state, file) {
       }
     }, { once: true });
     state.musicSource = source;
+    if (state.effect?.destination) node.connect(state.effect.destination);
     monitor.gain.value = state.deaf ? 0 : musicLevel();
     await syncAllTracks(state);
     if (state.musicSource === source) await player.play();
@@ -1494,6 +1504,7 @@ el.sound.addEventListener('click', () => {
   const state = session;
   if (!state) return;
   state.deaf = !state.deaf;
+  if (state.effect) state.effect.monitor.muted = state.deaf;
   void state.context?.resume().catch(() => {});
   applyMutes(state);
   for (const peer of state.peers.values()) {
@@ -1526,6 +1537,7 @@ function watchInput(state, stream) {
 
 async function routeOutput(state, id) {
   const targets = [...el.audio.querySelectorAll('audio')];
+  if (state.effect) targets.push(state.effect.monitor);
   if (state.context?.setSinkId) targets.push(state.context);
   const results = await Promise.allSettled(targets.map(target => target.setSinkId(id)));
   if (results.some(result => result.status === 'rejected')) throw new Error('Ses çıkışı seçilemedi.');
@@ -1773,4 +1785,6 @@ try {
   }
   el.sendSound.checked = saved.sound !== false;
 } catch {}
+const effectBoard = typeof createEffectBoard === 'function' ? createEffectBoard(el) : null;
+if (!effectBoard) el.fxOpen.hidden = true;
 lobby();
