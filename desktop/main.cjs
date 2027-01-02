@@ -3,6 +3,7 @@
 const {
   app, BrowserWindow, Menu, clipboard, desktopCapturer, dialog, ipcMain, net, session, shell, systemPreferences, utilityProcess, webContents,
 } = require('electron');
+const { roomClient } = require('./client.cjs');
 const { spawn } = require('node:child_process');
 const { mkdtemp, readFile, rm, writeFile } = require('node:fs/promises');
 const { randomBytes } = require('node:crypto');
@@ -16,6 +17,11 @@ const tunnelDomain = /^[a-z0-9-]+\.trycloudflare\.com$/i;
 const fixedDomain = /^[a-z0-9-]+\.onrender\.com$/i;
 const launcherFile = join(__dirname, 'launcher.html');
 const windows = new Map();
+let activeRoom;
+let opening = false;
+let theme = null;
+let previousBounds;
+let lastStatus = { message: 'Sunucu kapalı.', busy: false };
 const releases = 'https://github.com/diskayamertt/ses-odasi-masaustu/releases/latest';
 const updateInterval = 5 * 60 * 1000;
 const update = { message: '', action: '', run: null };
@@ -108,32 +114,52 @@ function makeWindow(options = {}, preload, preferences = {}) {
   return win;
 }
 
-async function openVoice(url) {
-  // Oyun öndeyken arkada kalan oda uyutulmasın; yoksa bağlantısı kopar.
-  const win = makeWindow({ width: 1320, height: 820, minWidth: 440, minHeight: 510 }, undefined, { backgroundThrottling: false });
-  const id = win.webContents.id;
-  windows.set(id, url.origin);
-  win.webContents.setWindowOpenHandler(({ url: target }) => {
-    void openLink(win, target);
-    return { action: 'deny' };
-  });
-  for (const name of ['will-navigate', 'will-redirect']) {
-    win.webContents.on(name, (event, target) => {
-      if (originOf(target) !== url.origin) event.preventDefault();
-    });
-  }
-  win.on('closed', () => windows.delete(id));
-  win.webContents.on('did-navigate-in-page', (_event, target) => {
-    const room = invite(target);
-    if (room?.search && room.origin === url.origin && fixedDomain.test(room.host)) void rememberRoom(room.href);
-  });
+function releaseRoom() {
+  const room = activeRoom;
+  if (!room) return;
+  activeRoom = null;
+  windows.delete(room.id);
+  if (room.owner) room.owner.room = null;
+  room.client?.close();
+}
+
+async function goHome() {
+  if (!launcher || launcher.isDestroyed() || !activeRoom) return;
+  const win = launcher;
+  const owner = activeRoom.owner;
+  releaseRoom();
+  if (owner && host === owner) status('Sunucu açık. Arkadaşların odada kalabilir.', false);
+  if (win.isFullScreen()) win.setFullScreen(false);
+  await win.loadFile(launcherFile);
+  if (previousBounds && !win.isMaximized() && !win.isFullScreen()) win.setBounds(previousBounds);
+  previousBounds = null;
+}
+
+async function openVoice(url, owner = null) {
+  if (opening || activeRoom || !launcher) throw new Error('Önce açık odadan ayrıl.');
+  opening = true;
+  const win = launcher;
+  let client;
   try {
-    await win.loadURL(url.href);
-    return win;
+    if (!owner) client = await roomClient(join(resources('hosted'), 'public'), url);
+    if (win.isDestroyed() || (owner && host !== owner)) throw new Error('Oda kapandı.');
+    const local = client?.url ?? url;
+    const id = win.webContents.id;
+    activeRoom = { id, owner, client, origin: local.origin, upstream: url.origin };
+    windows.set(id, local.origin);
+    if (owner) owner.room = win;
+    if (!win.isMaximized() && !win.isFullScreen()) {
+      previousBounds = win.getBounds();
+      const { width, height } = require('electron').screen.getDisplayMatching(previousBounds).workAreaSize;
+      win.setSize(Math.min(width, 1320), Math.min(height, 820));
+      win.center();
+    }
+    await win.loadURL(local.href);
   } catch (error) {
-    if (!win.isDestroyed()) win.close();
+    if (!win.isDestroyed() && activeRoom && activeRoom.id === win.webContents.id) await goHome();
+    else client?.close();
     throw error;
-  }
+  } finally { opening = false; }
 }
 
 const roomsFile = () => join(app.getPath('userData'), 'odalar.json');
@@ -147,7 +173,7 @@ async function savedRooms() {
 
 async function saveRooms(list) {
   await writeFile(roomsFile(), JSON.stringify(list.slice(0, 10)));
-  if (launcher && !launcher.webContents.isDestroyed()) launcher.webContents.send('rooms:list', list.slice(0, 10));
+  if (!activeRoom && launcher && !launcher.webContents.isDestroyed()) launcher.webContents.send('rooms:list', list.slice(0, 10));
 }
 
 async function rememberRoom(href) {
@@ -184,7 +210,8 @@ async function openLink(win, target) {
 }
 
 function status(message, busy) {
-  if (launcher && !launcher.webContents.isDestroyed()) launcher.webContents.send('host:status', { message, busy, active: Boolean(host), reopen: Boolean(host?.url && !host.room) });
+  lastStatus = { message, busy };
+  if (!activeRoom && launcher && !launcher.webContents.isDestroyed()) launcher.webContents.send('host:status', { message, busy, active: Boolean(host), reopen: Boolean(host?.url && !host.room) });
 }
 
 function waitForEvent(emitter, event, read, timeout, failures) {
@@ -218,7 +245,7 @@ async function stopHost(message = 'Sunucu kapalı.') {
   if (!current) return;
   host = null;
   current.abort.abort();
-  current.room?.close();
+  if (activeRoom?.owner === current && !stopping) void goHome();
   current.tunnel?.kill();
   current.server?.kill();
   if (current.directory) await rm(current.directory, { recursive: true, force: true }).catch(() => {});
@@ -229,26 +256,14 @@ function checkHost(current) {
   if (host !== current) throw new Error('Sunucu durduruldu.');
 }
 
-// Odayı açan pencereyi kapatsa da sunucu çalışır; arkadaşları odada kalır.
+// Ana ekrana dönmek tüneli kapatmaz.
 async function openHostRoom(current) {
-  const room = await openVoice(current.url);
-  if (host !== current) {
-    if (!room.isDestroyed()) room.close();
-    return;
-  }
-  current.room = room;
-  room.webContents.on('did-navigate-in-page', (_event, target) => {
-    if (new URL(target).searchParams.has('oda')) current.url = new URL(target);
-  });
-  room.once('closed', () => {
-    if (host !== current) return;
-    current.room = null;
-    status('Oda penceren kapandı ama sunucu açık, arkadaşların odada kalır.', false);
-  });
-  status('Sunucu açık. Oda penceresinden davet bağlantısını paylaş.', false);
+  await openVoice(current.url, current);
+  if (host === current) status('Sunucu açık. Davet bağlantısını paylaşabilirsin.', false);
 }
 
 async function startHost() {
+  if (activeRoom || opening) return;
   if (host) {
     if (host.room) host.room.focus();
     else if (host.url) await openHostRoom(host);
@@ -322,7 +337,7 @@ async function startHost() {
 
 function showUpdate(changes = {}) {
   Object.assign(update, changes);
-  if (launcher && !launcher.webContents.isDestroyed()) {
+  if (!activeRoom && launcher && !launcher.webContents.isDestroyed()) {
     launcher.webContents.send('update:status', { version: app.getVersion(), message: update.message, action: update.action });
   }
 }
@@ -384,8 +399,26 @@ function startUpdates() {
 
 function showLauncher() {
   if (launcher && !launcher.isDestroyed()) return launcher.focus();
-  launcher = makeWindow({ width: 610, height: 680, minWidth: 425, minHeight: 475 }, join(__dirname, 'preload.cjs'));
-  launcher.webContents.on('will-navigate', event => event.preventDefault());
+  launcher = makeWindow({ width: 610, height: 680, minWidth: 425, minHeight: 475 }, join(__dirname, 'preload.cjs'), { backgroundThrottling: false });
+  const contents = launcher.webContents;
+  contents.setWindowOpenHandler(({ url }) => {
+    if (activeRoom) void openLink(launcher, url);
+    return { action: 'deny' };
+  });
+  for (const event of ['will-navigate', 'will-redirect']) {
+    contents.on(event, e => e.preventDefault());
+  }
+  contents.on('did-navigate-in-page', (_event, target, mainFrame) => {
+    if (!mainFrame || !activeRoom || originOf(target) !== activeRoom.origin) return;
+    const url = new URL(target);
+    const code = url.searchParams.get('oda');
+    if (!/^[A-Za-z0-9_-]{16}$/.test(code ?? '')) return;
+    if (activeRoom.owner) activeRoom.owner.url = url;
+    else {
+      const saved = invite(activeRoom.upstream + '/?oda=' + code);
+      if (saved && fixedDomain.test(saved.host)) void rememberRoom(saved.href);
+    }
+  });
   launcher.on('close', event => {
     if (!host?.url || stopping) return;
     const choice = dialog.showMessageBoxSync(launcher, {
@@ -394,8 +427,14 @@ function showLauncher() {
     });
     if (choice !== 0) event.preventDefault();
   });
-  launcher.on('closed', () => { launcher = null; void stopHost(); });
-  launcher.webContents.on('did-finish-load', () => showUpdate());
+  launcher.on('closed', () => { releaseRoom(); launcher = null; void stopHost(); });
+  contents.on('did-finish-load', () => {
+    contents.navigationHistory.clear();
+    if (!activeRoom) {
+      showUpdate();
+      status(lastStatus.message, lastStatus.busy);
+    }
+  });
   void launcher.loadFile(launcherFile);
 }
 
@@ -414,17 +453,29 @@ app.whenReady().then(() => {
     {
       label: 'Oda',
       submenu: [
-        { label: 'Masaüstü ana ekranını aç', click: showLauncher },
+        { label: 'Ana ekrana dön', click: () => activeRoom ? void goHome() : showLauncher() },
         { label: 'Sunucuyu durdur', click: () => void stopHost() },
       ],
     },
     { role: 'editMenu' },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(menu));
+  ipcMain.on('room:home', event => {
+    if (event.sender === launcher?.webContents && event.senderFrame === event.sender.mainFrame && activeRoom) void goHome();
+  });
+  ipcMain.on('ui:config', event => {
+    event.returnValue = event.sender === launcher?.webContents && event.senderFrame === event.sender.mainFrame
+      ? { theme, remote: activeRoom?.client ? activeRoom.upstream : null } : null;
+  });
+  ipcMain.on('ui:theme', (event, value) => {
+    if (event.sender === launcher?.webContents && event.senderFrame === event.sender.mainFrame &&
+        ['light','dark','system'].includes(value)) theme = value;
+  });
   ipcMain.handle('host:start', launcherOnly(startHost));
   ipcMain.handle('host:stop', launcherOnly(() => stopHost()));
   ipcMain.handle('host:paste', launcherOnly(() => clipboard.readText()));
   ipcMain.handle('host:join', launcherOnly(async raw => {
+    if (host && !host.url) throw new Error('Önce sunucunun açılmasını bekle veya durdur.');
     const url = invite(raw);
     if (!url) throw new Error('Geçerli bir odaya ait HTTPS davet bağlantısı gir.');
     const fixed = fixedDomain.test(url.host);

@@ -5,7 +5,9 @@
   const fields = document.querySelectorAll('.theme select');
   let preference = 'system';
   try { preference = localStorage.getItem('sedir-theme') || 'system'; } catch {}
+  preference = window.sedirDesktop?.theme ?? preference;
   function render() {
+    window.sedirDesktop?.setTheme(preference);
     const mode = ['dark', 'light'].includes(preference) ? preference : scheme.matches ? 'dark' : 'light';
     document.documentElement.dataset.theme = mode;
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', mode === 'dark' ? '#10111c' : '#f2f3fb');
@@ -16,6 +18,7 @@
     try { localStorage.setItem('sedir-theme', preference); } catch {}
     render();
   });
+  try { localStorage.setItem('sedir-theme', preference); } catch {}
   scheme.addEventListener('change', render);
   render();
 })();
