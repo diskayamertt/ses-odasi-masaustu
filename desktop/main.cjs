@@ -61,15 +61,15 @@ function configurePermissions() {
   const store = session.defaultSession;
   store.setPermissionCheckHandler((contents, kind, source, details) =>
     allowed(contents, source, details) &&
-    (simplePermissions.includes(kind) || (kind === 'media' && details.mediaType !== 'video')));
+    (simplePermissions.includes(kind) || (kind === 'media' && ['audio', 'video', 'unknown'].includes(details.mediaType))));
   store.setPermissionRequestHandler((contents, kind, callback, details) => {
     if (!allowed(contents, details.requestingUrl ?? contents?.getURL(), details)) return callback(false);
     if (simplePermissions.includes(kind)) return callback(true);
-    if (kind !== 'media' || details.mediaTypes?.length !== 1 || details.mediaTypes[0] !== 'audio') {
+    if (kind !== 'media' || details.mediaTypes?.length !== 1 || !['audio', 'video'].includes(details.mediaTypes[0])) {
       return callback(false);
     }
     if (process.platform !== 'darwin') return callback(true);
-    systemPreferences.askForMediaAccess('microphone').then(callback, () => callback(false));
+    systemPreferences.askForMediaAccess(details.mediaTypes[0] === 'video' ? 'camera' : 'microphone').then(callback, () => callback(false));
   });
   store.setDisplayMediaRequestHandler(async (request, callback) => {
     const contents = request.frame && webContents.fromFrame(request.frame);

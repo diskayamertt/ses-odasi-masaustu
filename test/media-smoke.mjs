@@ -61,7 +61,20 @@ try {
       {kind:'audioinput', deviceId:'mic2', label:'USB mic'},
       {kind:'audiooutput', deviceId:'hp', label:'USB headset'},
     ];
-    devices.getUserMedia = async ({ audio }) => {
+    devices.getUserMedia = async ({ audio, video }) => {
+      if (video) {
+        if (audio !== false) throw new Error('Kamera mikrofonu tekrar açmamalı');
+        const canvas = document.createElement('canvas');
+        canvas.width = 320;
+        canvas.height = 180;
+        const stream = canvas.captureStream(15);
+        window.cameraTrack = stream.getVideoTracks()[0];
+        const timer = setInterval(() => {
+          if (stream.getVideoTracks()[0].readyState === 'ended') return clearInterval(timer);
+          canvas.getContext('2d').fillRect(0, 0, 320, 180);
+        }, 65);
+        return stream;
+      }
       window.requestedMic = audio.deviceId?.exact ?? '';
       window.fakeContext ??= new AudioContext();
       return window.fakeContext.createMediaStreamDestination().stream;
@@ -118,6 +131,16 @@ try {
   await host.locator('#screen').click();
   await guest.waitForFunction(() => document.querySelector('#screen-view').videoWidth >= 300, null, { timeout: 15_000 });
   await guest.locator('#live-badge').waitFor({ state: 'visible' });
+  await host.locator('#camera').click();
+  await guest.waitForFunction(() => document.querySelector('#cameras video')?.videoWidth === 320);
+  await guest.locator('#camera').click();
+  await host.waitForFunction(() => document.querySelector('#cameras button:not(.self) video')?.videoWidth === 320);
+  assert.ok(await guest.locator('#screen-view').evaluate(v => v.videoWidth > 320));
+  await host.locator('#camera').click();
+  assert.equal(await host.evaluate(() => window.cameraTrack.readyState), 'ended');
+  await guest.waitForFunction(() => document.querySelector('#cameras').childElementCount === 1);
+  await guest.locator('#camera').click();
+  await host.waitForFunction(() => document.querySelector('#cameras').hidden);
   assert.equal(await guest.locator('#screen-view').evaluate(video => video.controls), false);
   const asked = await host.evaluate(() => window.captureOptions);
   assert.deepEqual([asked.video.height.max, asked.video.frameRate.max, asked.audio.restrictOwnAudio], [1080, 240, true]);
@@ -360,6 +383,19 @@ try {
   await removeEffect.click();
   await host.locator('#fx-count',{hasText:'0 / 16'}).waitFor();
   console.log('PASS: server effect isolation, preview, live audio, restore and delete');
+  await host.evaluate(() => {
+    const capture = navigator.mediaDevices.getUserMedia;
+    navigator.mediaDevices.getUserMedia = options => new Promise(resolve => {
+      window.finishCamera = () => resolve(capture(options));
+    });
+  });
+  await host.locator('#camera').click();
+  await host.locator('#rooms-list button').nth(1).click();
+  await host.waitForFunction(() => session.channel === 1 && session.wanted === null);
+  await host.evaluate(() => window.finishCamera());
+  await host.waitForFunction(() => window.cameraTrack.readyState === 'ended' && !session.cameraStream);
+  assert.equal(await host.locator('#camera').getAttribute('aria-pressed'), 'false');
+  console.log('PASS: simultaneous cameras, screen sharing, camera shutdown and late permission after room switch');
   await guest.setViewportSize({ width: 390, height: 844 });
   assert.equal(await guest.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   console.log('PASS: volume, live stage, stream quality settings, stereo stream sound, hiding a stream, video or file for yourself, fullscreen and its fallback, chat, synchronized video and queue, remote music samples, and mobile layout.');

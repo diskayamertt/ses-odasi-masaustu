@@ -1,6 +1,6 @@
 {
   "name": "sedir-desktop",
-  "version": "2.13.1",
+  "version": "2.14.0",
   "description": "Bilgisayarından sesli oda barındıran masaüstü istemcisi",
   "author": "Sedir",
   "private": true,
@@ -45,6 +45,7 @@
       "hardenedRuntime": false,
       "notarize": false,
       "extendInfo": {
+        "NSCameraUsageDescription": "Kamerayı açtığında görüntün sesli odadaki katılımcılarla paylaşılır.",
         "NSMicrophoneUsageDescription": "Sesli odada konuşmak için mikrofon kullanılır."
       }
     },

@@ -635,10 +635,126 @@ async function setHidden(state, kind, hidden) {
   }
 }
 
+// Kamera durumu aynı WebRTC bağlantısında iletilir. Ekran paylaşımından bağımsızdır.
+function announceCamera(state, peer) {
+  if (peer.cameraChannel?.readyState === 'open') {
+    peer.cameraChannel.send(state.cameraStream ? 'on' : 'off');
+  }
+}
+
+function bindCameraChannel(state, peer, channel) {
+  if (channel.label !== 'sedir-camera' || peer.cameraChannel) return channel.close();
+  peer.cameraChannel = channel;
+  channel.onopen = () => announceCamera(state, peer);
+  if (channel.readyState === 'open') announceCamera(state, peer);
+  channel.onmessage = event => {
+    peer.cameraOn = event.data === 'on';
+    renderCameras(state);
+  };
+  channel.onclose = () => {
+    peer.cameraOn = false;
+    renderCameras(state);
+  };
+}
+
+function renderCameras(state) {
+  if (!isActive(state)) return;
+  const active = Boolean(state.cameraStream);
+  const action = active ? 'Kamerayı kapat' : state.cameraRequest ? 'Kamera isteğini iptal et' : 'Kamerayı aç';
+  el.camera.title = action;
+  el.camera.setAttribute('aria-label', action);
+  el.camera.setAttribute('aria-pressed', String(active));
+  el.camera.querySelector('span').textContent = state.cameraRequest ? 'İptal' : 'Kamera';
+  const feeds = new Map();
+  if (active) feeds.set(state.id, ['Sen', state.cameraStream]);
+  for (const person of state.people) {
+    const peer = state.peers.get(person.id);
+    if (peer?.cameraOn && peer.cameraStream) feeds.set(person.id, [person.name, peer.cameraStream]);
+  }
+  for (const tile of [...el.cameras.children]) {
+    if (feeds.has(tile.dataset.id)) continue;
+    tile.firstChild.srcObject = null;
+    tile.remove();
+  }
+  for (const [id, [name, stream]] of feeds) {
+    let tile = [...el.cameras.children].find(item => item.dataset.id === id);
+    if (!tile) {
+      tile = document.createElement('button');
+      tile.type = 'button';
+      tile.dataset.id = id;
+      tile.classList.toggle('self', id === state.id);
+      const preview = document.createElement('video');
+      preview.muted = preview.autoplay = preview.playsInline = true;
+      tile.append(preview, document.createElement('span'));
+      tile.onclick = () => {
+        if (document.fullscreenElement === tile) void document.exitFullscreen();
+        else if (tile.requestFullscreen) void tile.requestFullscreen().catch(() => {});
+        else preview.webkitEnterFullscreen?.();
+      };
+      el.cameras.append(tile);
+    }
+    tile.title = name + ' · Tam ekran';
+    tile.lastChild.textContent = name;
+    if (tile.firstChild.srcObject !== stream) tile.firstChild.srcObject = stream;
+  }
+  el.cameras.hidden = !feeds.size;
+}
+
+function stopCamera(state) {
+  state.cameraRequest = null;
+  state.cameraStream?.getTracks().forEach(track => track.stop());
+  state.cameraStream = null;
+  if (!isActive(state)) return;
+  renderCameras(state);
+  for (const peer of state.peers.values()) announceCamera(state, peer);
+  void syncAllTracks(state);
+}
+
+async function toggleCamera(state) {
+  if (!state || state.wanted != null) return;
+  if (state.cameraStream || state.cameraRequest) return stopCamera(state);
+  const request = state.cameraRequest = {};
+  renderCameras(state);
+  el.roomNote.textContent = '';
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: false, video: { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 20, max: 24 } },
+    });
+    if (!isActive(state) || state.cameraRequest !== request || state.wanted != null) {
+      stream.getTracks().forEach(track => track.stop());
+      return;
+    }
+    const track = stream.getVideoTracks()[0];
+    if (!track || track.readyState === 'ended') {
+      stream.getTracks().forEach(item => item.stop());
+      throw new Error();
+    }
+    state.cameraStream = stream;
+    track.onended = () => {
+      if (state.cameraStream === stream) stopCamera(state);
+    };
+    void syncAllTracks(state);
+    for (const peer of state.peers.values()) announceCamera(state, peer);
+  } catch (error) {
+    if (isActive(state) && state.cameraRequest === request) {
+      el.roomNote.textContent = error.name === 'NotAllowedError' ? 'Kamera izni verilmedi. Gizlilik ayarlarından izin verip tekrar dene.' :
+        error.name === 'NotFoundError' ? 'Kamera bulunamadı.' : 'Kamera açılamadı. Başka bir uygulama kullanıyor olabilir.';
+    }
+  } finally {
+    if (state.cameraRequest === request) {
+      state.cameraRequest = null;
+      renderCameras(state);
+    }
+  }
+}
+
+el.camera.addEventListener('click', () => void toggleCamera(session));
+
 async function syncOutgoingTracks(state, peer) {
-  const [voice, video, music, screenAudio] = peer.pc.getTransceivers();
+  const [voice, video, music, screenAudio, camera] = peer.pc.getTransceivers();
   if (!screenAudio || peer.pc.signalingState === 'closed') return;
   for (const transceiver of [voice, video, music, screenAudio]) transceiver.direction = 'sendrecv';
+  if (camera) camera.direction = 'sendrecv';
   if (!peer.grouped) {
     // Aynı akışta olmaları görüntü ile sesi eş zamanlı tutar.
     const stream = new MediaStream();
@@ -646,6 +762,7 @@ async function syncOutgoingTracks(state, peer) {
     peer.grouped = true;
   }
   await Promise.all([
+    camera?.sender.replaceTrack(state.cameraStream?.getVideoTracks()[0] ?? null),
     voice.sender.replaceTrack(voiceTrack(state)),
     video.sender.replaceTrack(hides(state, peer.id, 'screen') ? null : state.screenStream?.getVideoTracks()[0] ?? null),
     music.sender.replaceTrack(hides(state, peer.id, 'music') || myself(state)?.silenced ? null :
@@ -682,7 +799,10 @@ function addPeer(state, id) {
   pc.ontrack = ({ track, transceiver }) => {
     const stream = new MediaStream([track]);
     const position = pc.getTransceivers().indexOf(transceiver);
-    if (position === 1) {
+    if (position === 4) {
+      peer.cameraStream = stream;
+      renderCameras(state);
+    } else if (position === 1) {
       peer.screenStream = stream;
       track.addEventListener('unmute', () => refreshMedia(state));
       refreshMedia(state);
@@ -700,8 +820,10 @@ function addPeer(state, id) {
       void routeVoice(state, peer);
     }
   };
+  pc.ondatachannel = event => bindCameraChannel(state, peer, event.channel);
   if (peer.initiator) {
-    for (const kind of ['audio', 'video', 'audio', 'audio']) pc.addTransceiver(kind, { direction: 'sendrecv' });
+    bindCameraChannel(state, peer, pc.createDataChannel('sedir-camera'));
+    for (const kind of ['audio', 'video', 'audio', 'audio', 'video']) pc.addTransceiver(kind, { direction: 'sendrecv' });
     void runPeer(state, peer, async () => {
       await syncOutgoingTracks(state, peer);
       await offer(state, peer);
@@ -785,7 +907,9 @@ async function readStats(state) {
   const peers = sharing ? [...state.peers.values()].filter(peer => !hides(state, peer.id, 'screen')) : [state.peers.get(owner?.id)].filter(Boolean);
   let worst;
   for (const peer of peers) {
-    const reports = await peer.pc.getStats().catch(() => new Map());
+    const screen = peer.pc.getTransceivers()[1];
+    if (!screen) continue;
+    const reports = await (sharing ? screen.sender : screen.receiver).getStats().catch(() => new Map());
     if (sharing) keepSmooth(state, peer, reports);
     for (const report of reports.values()) {
       if (report.type !== (sharing ? 'outbound-rtp' : 'inbound-rtp') || report.kind !== 'video' || !report.frameWidth) continue;
@@ -840,6 +964,7 @@ async function rejoin(state, channel = state.channel) {
   }
   for (const peer of state.peers.values()) closePeer(peer);
   state.peers.clear();
+  renderCameras(state);
   for (const row of state.rows.values()) row.node.remove();
   state.rows.clear();
   if (access.epoch !== state.epoch) {
@@ -863,7 +988,8 @@ async function rejoin(state, channel = state.channel) {
 
 async function changeRoom(state) {
   const target = state.wanted;
-  const sharing = state.screenStream || state.musicSource;
+  const sharing = state.screenStream || state.musicSource || state.cameraStream;
+  stopCamera(state);
   // Yayın ve dosya sesi, oda değişince kendiliğinden başka kişilere gitmesin.
   if (state.screenStream) await stopMedia(state, 'screen');
   if (state.musicSource) await stopMedia(state, 'music');
@@ -1085,6 +1211,10 @@ function exit(message = '', keepInvite = true) {
   const state = session;
   if (!state) return;
   session = null;
+  stopCamera(state);
+  for (const preview of el.cameras.querySelectorAll('video')) preview.srcObject = null;
+  el.cameras.replaceChildren();
+  el.cameras.hidden = true;
   state.abort.abort();
   share?.close();
   rooms.close();
@@ -1164,7 +1294,7 @@ function renderStage(state) {
     el.reopen.querySelector('span').textContent = view === 'screen' ? 'Yayını izle' : 'Videoyu aç';
   }
   el.screenEmpty.hidden = Boolean(view);
-  if (!view || closed[view]) leaveFullscreen();
+  if ((!view || closed[view]) && !el.cameras.contains(document.fullscreenElement)) leaveFullscreen();
 }
 
 function showView(view) {
@@ -1232,6 +1362,7 @@ function showAlternates(state, others) {
 
 function refreshMedia(state) {
   if (!isActive(state)) return;
+  renderCameras(state);
   const owners = publishers(state);
   const screenOwner = focused(state);
   state.focusId = screenOwner?.id;

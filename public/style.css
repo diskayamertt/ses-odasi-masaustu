@@ -653,3 +653,28 @@ summary { display: list-item; padding: 8px 0; cursor: pointer; color: var(--solu
   .minderler { min-width:0; }
 }
 @media (max-width:759px) { #rooms-list .ikon { display:none; } #rooms-list button { grid-template-columns:minmax(0,1fr) auto; font-size:13px; } }
+
+#cameras { display:flex; gap:8px; flex:none; min-width:0; overflow-x:auto; scrollbar-width:thin; }
+#cameras button { position:relative; flex:none; height:clamp(88px,19dvh,190px); aspect-ratio:16/9; overflow:hidden; padding:0; background:#101419; border:1px solid var(--cizgi); border-radius:12px; }
+#cameras button:hover, #cameras .self { border-color:var(--vurgu); }
+#cameras video { width:100%; height:100%; object-fit:cover; }
+#cameras .self video { transform:scaleX(-1); }
+#cameras span { position:absolute; left:7px; bottom:7px; max-width:90%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:white; background:#000a; border-radius:6px; padding:3px 7px; font-size:12px; }
+#cameras button:fullscreen { width:100%; height:100%; border:none; border-radius:0; }
+#cameras button:fullscreen video { object-fit:contain; }
+#camera[aria-pressed=true] { background:var(--vurgu); color:var(--koyu); }
+@media(max-width:759px) {
+  #cameras button { height:84px; }
+  .orta:has(#cameras:not([hidden])) .perde { max-height:30dvh; }
+  .kumanda { overflow-x:auto; justify-content:flex-start; }
+  .kumanda button { min-width:42px; }
+}
+@media(min-width:760px) {
+  .orta:has(#screen-empty:not([hidden])) #cameras:not([hidden]) {
+    flex:1; min-height:0; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));
+    grid-auto-rows:minmax(150px,1fr); overflow:auto;
+  }
+  .orta:has(#screen-empty:not([hidden])) #cameras button:not(:fullscreen) { width:100%; height:100%; aspect-ratio:auto; }
+  .orta:has(#screen-empty:not([hidden])) #cameras video { object-fit:contain; }
+  #cameras:not([hidden]) ~ #stage:has(#screen-empty:not([hidden])) { display:none; }
+}

@@ -24,7 +24,7 @@ async function roomClient(root, remote) {
       res.writeHead(code, {
         'Cache-Control': 'no-store', 'Content-Type': type,
         'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin',
-        'Permissions-Policy': 'microphone=(self), camera=()',
+        'Permissions-Policy': 'microphone=(self), camera=(self)',
         'Content-Security-Policy': "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; frame-src https://www.youtube-nocookie.com; img-src 'self' https://i.ytimg.com; media-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
       });
       res.end(body);
